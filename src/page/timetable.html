@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>选课助手 · 课表与冲突检测</title>
+  <link rel="stylesheet" href="page.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">选课助手<small>抓取 · 导入 · 冲突检测</small></div>
+    <nav class="tabs">
+      <button data-tab="my" class="on">我的课表<span class="cnt" id="cntMy"></span></button>
+      <button data-tab="scraped">抓取结果<span class="cnt" id="cntScraped"></span></button>
+      <button data-tab="cart">选课单<span class="cnt" id="cntCart"></span></button>
+      <button data-tab="settings">设置</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ============ 我的课表 ============ -->
+    <section class="tab on" id="tab-my">
+      <div class="card">
+        <h3>导入我的课表 <span class="sub">选择最适合你的方式；导入后才能做冲突检测</span></h3>
+        <div class="imp-tabs">
+          <button class="on" data-imp="manual">手动录入</button>
+          <button data-imp="paste">粘贴文本导入</button>
+          <button data-imp="excel">Excel / CSV 导入</button>
+          <button data-imp="image">图片导入</button>
+          <button data-imp="ics">ICS 日历导入</button>
+        </div>
+
+        <!-- 手动录入 -->
+        <div class="imp-pane on" id="imp-manual">
+          <div class="form-row">
+            <div class="fld w2"><label>课程名称 *</label><input type="text" id="mName" placeholder="高等数学A"></div>
+            <div class="fld w1"><label>任课教师</label><input type="text" id="mTeacher" placeholder="张三"></div>
+            <div class="fld w1"><label>上课地点</label><input type="text" id="mLoc" placeholder="教三 301"></div>
+            <div class="fld w1"><label>课程代码（字母+数字）</label><input type="text" id="mCode" placeholder="MATH1001"></div>
+            <div class="fld w1"><label>课程序号（纯数字）</label><input type="text" id="mSerial" placeholder="20231045"></div>
+          </div>
+          <div class="form-row" style="margin-top:10px">
+            <div class="fld"><label>星期</label>
+              <select id="mDay">
+                <option value="1">周一</option><option value="2">周二</option><option value="3">周三</option>
+                <option value="4">周四</option><option value="5">周五</option><option value="6">周六</option><option value="7">周日</option>
+              </select>
+            </div>
+            <div class="fld"><label>开始节次</label><select id="mP1"></select></div>
+            <div class="fld"><label>结束节次</label><select id="mP2"></select></div>
+            <div class="fld w1"><label>上课周次</label><input type="text" id="mWeeks" placeholder="1-16（留空=全学期）"></div>
+            <div class="fld"><label>单/双周</label>
+              <select id="mParity">
+                <option value="">不限</option><option value="odd">单周</option><option value="even">双周</option>
+              </select>
+            </div>
+            <div class="fld w1"><label>具体时间（可选，优先于节次）</label><input type="text" id="mClock" placeholder="08:00-09:40"></div>
+            <div class="fld"><label>&nbsp;</label><button class="p" id="mAdd">添加到我的课表</button></div>
+          </div>
+          <p class="info-box" style="margin-top:12px">「具体时间」留空时，会按设置里的<b>节次时间表</b>换算。节次时间表不准确会导致冲突判断偏差，请先到「设置」页确认。</p>
+        </div>
+
+        <!-- 粘贴导入 -->
+        <div class="imp-pane" id="imp-paste">
+          <p class="muted" style="margin-bottom:8px">从教务系统课表页面或 Excel 里复制整段内容粘贴进来（支持制表符 / 空格 / 竖线分隔，也支持「高等数学 张三 周一第1-2节 教三301 1-16周」这类整行写法）。</p>
+          <textarea id="pText" rows="7" placeholder="课程名	教师	上课时间	地点	周次&#10;高等数学A	张三	周一 1-2节	教三301	1-16周"></textarea>
+          <div class="form-row" style="margin-top:10px">
+            <button class="p" id="pParse">解析</button>
+            <button class="g" id="pDemo">填入示例</button>
+            <button class="g" id="pClear">清空</button>
+            <span class="muted" id="pMsg"></span>
+          </div>
+          <div class="preview" id="pPreview" style="display:none"></div>
+        </div>
+
+        <!-- Excel / CSV 导入 -->
+        <div class="imp-pane" id="imp-excel">
+          <p class="muted" style="margin-bottom:8px">支持 <b>.xlsx / .xls / .csv / .tsv</b>。上传后插件会自动识别表头并映射列，你可以手动修正。</p>
+          <div class="form-row">
+            <div class="fld w2"><label>选择表格文件</label><input type="file" id="xFile" accept=".xlsx,.xls,.csv,.tsv,.txt"></div>
+            <div class="fld w1"><label>工作表</label><select id="xSheet"></select></div>
+            <div class="fld w1"><label>表头所在行</label>
+              <select id="xHeaderRow">
+                <option value="0">第 1 行（推荐）</option>
+                <option value="1">第 2 行</option>
+                <option value="2">第 3 行</option>
+                <option value="-1">无表头</option>
+              </select>
+            </div>
+            <div class="fld"><label>&nbsp;</label><button class="p" id="xParse">读取表格</button></div>
+          </div>
+          <p class="muted" id="xMsg" style="margin-top:8px"></p>
+          <div class="info-box" id="xLib" style="display:none;margin-top:10px"></div>
+          <div class="preview" id="xPreview" style="display:none"></div>
+        </div>
+
+        <!-- 图片导入 -->
+        <div class="imp-pane" id="imp-image">
+          <p class="muted" style="margin-bottom:8px">
+            两种方式任选：<b>① 对照录入</b>——照着图片点格子填，零依赖、100% 准确；
+            <b>② OCR 识别</b>——自动识别文字再解析，需在「设置」页配置识别方式。
+          </p>
+          <div class="form-row">
+            <div class="fld w2"><label>选择课表截图</label><input type="file" id="imgFile" accept="image/*"></div>
+            <div class="fld"><label>&nbsp;</label><button class="p" id="imgGrid">① 用对照网格录入</button></div>
+            <div class="fld"><label>&nbsp;</label><button class="g" id="imgOcr">② OCR 识别文字</button></div>
+          </div>
+          <p class="muted" id="imgMsg" style="margin-top:8px"></p>
+
+          <!-- 图片查看器 + 对照网格 -->
+          <div class="img-work" id="imgWork" style="display:none">
+            <div class="viewer">
+              <div class="vbar">
+                <button class="g sm" id="vZoomOut">－</button>
+                <span id="vZoom">100%</span>
+                <button class="g sm" id="vZoomIn">＋</button>
+                <button class="g sm" id="vFit">适应</button>
+                <button class="g sm" id="vReset">还原</button>
+                <span class="muted">滚轮缩放 · 按住拖动</span>
+              </div>
+              <div class="vstage" id="vStage"><img id="vImg" alt="课表截图"></div>
+            </div>
+            <div class="pickside">
+              <div class="pick-tip">在下方网格中点击要录入的格子（可拖动选多个连排格），然后填写课程信息。</div>
+              <div class="pickgrid" id="pickGrid"></div>
+              <div id="pickInfo" class="pick-info">尚未选择格子</div>
+              <div class="form-row">
+                <div class="fld w2"><label>课程名称 *</label><input type="text" id="pkName" placeholder="高等数学A"></div>
+                <div class="fld w1"><label>教师</label><input type="text" id="pkTeacher"></div>
+              </div>
+              <div class="form-row" style="margin-top:8px">
+                <div class="fld w1"><label>授课地点</label><input type="text" id="pkLoc"></div>
+                <div class="fld"><label>开始节次</label><select id="pkP1"></select></div>
+                <div class="fld"><label>结束节次</label><select id="pkP2"></select></div>
+                <div class="fld w1"><label>周次</label><input type="text" id="pkWeeks" placeholder="1-16（留空=全学期）"></div>
+                <div class="fld"><label>&nbsp;</label><button class="p" id="pkAdd">加入待导入</button></div>
+              </div>
+              <div class="list" id="pkList" style="margin-top:12px"></div>
+            </div>
+          </div>
+
+          <!-- OCR 结果 -->
+          <div id="ocrBox" style="display:none;margin-top:12px">
+            <label class="muted">OCR 识别结果（可直接修改后解析）</label>
+            <textarea id="ocrText" rows="6" style="margin-top:4px"></textarea>
+            <div class="form-row" style="margin-top:8px">
+              <button class="p" id="ocrParse">解析文字</button>
+              <button class="g" id="ocrToPaste">送到「粘贴文本导入」</button>
+            </div>
+          </div>
+
+          <div class="preview" id="imgPreview" style="display:none"></div>
+        </div>
+
+        <!-- ICS 导入 -->
+        <div class="imp-pane" id="imp-ics">
+          <div class="form-row">
+            <div class="fld w2"><label>选择 .ics 文件</label><input type="file" id="iFile" accept=".ics,text/calendar"></div>
+            <div class="fld w1"><label>学期第一周周一（用于换算教学周）</label><input type="date" id="iStart"></div>
+            <div class="fld"><label>&nbsp;</label><button class="p" id="iParse">解析文件</button></div>
+          </div>
+          <p class="warn-box" style="margin-top:12px">填写「学期第一周周一」后，插件才能把日期换算成第几教学周；不填也能导入，但周次视为未知，冲突结果会降级为「可能冲突」。</p>
+          <div class="preview" id="iPreview" style="display:none"></div>
+        </div>
+      </div>
+
+      <div class="two">
+        <div class="card">
+          <h3>我的课程 <span class="sub" id="myCount"></span></h3>
+          <div class="list" id="myList"></div>
+        </div>
+        <div class="card sticky">
+          <h3>我的周课表</h3>
+          <div class="grid-wrap" id="myGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 抓取结果 ============ -->
+    <section class="tab" id="tab-scraped">
+      <div class="card">
+        <h3>从选课网站抓取 <span class="sub">回到选课页面，点击浏览器工具栏的插件图标 →「识别本页课程」</span></h3>
+        <div class="info-box" id="scrapeGuide">
+          当前还没有抓取记录。步骤：① 打开选课页面 ② 点工具栏插件图标 ③ 点「识别本页课程」④ 在弹出的面板里核对列映射 ⑤ 点「抓取并保存」。
+        </div>
+        <div class="form-row">
+          <button class="p" id="btnReimport">重新抓取（新标签打开插件说明）</button>
+          <button class="g" id="btnExportScraped">导出抓取结果</button>
+          <button class="d" id="btnClearScraped">清空抓取结果</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>精细筛选 <span class="sub">按课程类型、授课地点、容量、放课名额等条件过滤</span></h3>
+        <div class="fbox">
+          <div class="fgrp">
+            <div class="flabel">课程类型</div>
+            <div class="multi" id="fCats"></div>
+          </div>
+          <div class="fgrp">
+            <div class="flabel">授课地点</div>
+            <div class="multi" id="fLocs"></div>
+            <input type="text" id="fLocKw" placeholder="或输入地点关键词，多个用逗号分隔（如：教三,实验楼）">
+          </div>
+          <div class="fgrp">
+            <div class="flabel">数值区间</div>
+            <div class="rng">容量 <input type="number" id="fCapMin" placeholder="最小"> — <input type="number" id="fCapMax" placeholder="最大"></div>
+            <div class="rng">放课名额 <input type="number" id="fQuotaMin" placeholder="最小"> — <input type="number" id="fQuotaMax" placeholder="最大"></div>
+            <div class="rng">学分 <input type="number" id="fCreMin" placeholder="最小"> — <input type="number" id="fCreMax" placeholder="最大"></div>
+          </div>
+        </div>
+        <div class="form-row" style="margin-top:10px">
+          <button class="p" id="btnApplyFilter">应用筛选</button>
+          <button class="g" id="btnResetFilter">重置</button>
+          <label class="ckl"><input type="checkbox" id="fHide" checked> 隐藏不符合条件的条目</label>
+          <span class="muted" id="fStat"></span>
+        </div>
+      </div>
+
+      <div class="two">
+        <div class="card">
+          <h3>课程列表 <span class="sub" id="scCount"></span></h3>
+          <div class="filters">
+            <button class="chip on" data-f="all">全部</button>
+            <button class="chip" data-f="ok">无冲突</button>
+            <button class="chip" data-f="warn">可能冲突</button>
+            <button class="chip" data-f="conflict">时间冲突</button>
+            <button class="chip" data-f="unknown">时间未解析</button>
+            <span class="sp"></span>
+            <label class="ckl"><input type="checkbox" id="fHideConflict"> 隐藏时间冲突</label>
+            <label class="ckl"><input type="checkbox" id="fHideWarn"> 隐藏可能冲突</label>
+            <input type="text" id="scSearch" placeholder="搜索课程名 / 教师">
+          </div>
+          <div class="list" id="scList"></div>
+        </div>
+        <div class="card sticky">
+          <h3>冲突对照视图 <span class="sub" id="ovTitle"></span></h3>
+          <div class="grid-wrap" id="ovGrid"></div>
+          <div class="legend">
+            <span><i style="background:#94a3b8"></i>我的已有课程</span>
+            <span><i style="background:#dc2626"></i>待查看课程（虚线框）</span>
+            <span>红色描边 = 与已有课程冲突</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 选课单 ============ -->
+    <section class="tab" id="tab-cart">
+      <div class="card">
+        <h3>我的选课单 <span class="sub" id="cartCount"></span></h3>
+        <div class="form-row">
+          <button class="p" id="btnExportCart">导出选课单</button>
+          <button class="g" id="btnCopyCart">复制为文本</button>
+          <button class="d" id="btnClearCart">清空</button>
+        </div>
+        <div id="cartSelf"></div>
+      </div>
+      <div class="two">
+        <div class="card">
+          <h3>已加入课程</h3>
+          <div class="list" id="cartList"></div>
+        </div>
+        <div class="card sticky">
+          <h3>选课单课表预览</h3>
+          <div class="grid-wrap" id="cartGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 设置 ============ -->
+    <section class="tab" id="tab-settings">
+      <div class="card">
+        <h3>节次时间表 <span class="sub">决定「第几节」到「几点」的换算，直接影响冲突判定</span></h3>
+        <div class="set-row">
+          <label>快速套用</label>
+          <select id="presetSel"></select>
+          <button class="g" id="btnApplyPreset">应用</button>
+        </div>
+        <table class="ptable" id="periodTable"></table>
+        <div class="set-row" style="margin-top:10px">
+          <button class="g sm" id="btnAddPeriod">新增一节</button>
+          <button class="g sm" id="btnDelPeriod">删除最后一节</button>
+          <button class="p" id="btnSavePeriod">保存时间表</button>
+          <span class="muted" id="periodMsg"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>图片 OCR 识别 <span class="sub">用于「图片导入」时自动识别课表文字；不配置也能用对照录入</span></h3>
+        <div class="set-row">
+          <label>识别方式</label>
+          <select id="ocrProvider"></select>
+          <button class="g" id="btnOcrCheck">检测本地模型</button>
+        </div>
+        <div id="ocrCloudCfg" style="display:none">
+          <div class="set-row">
+            <label>接口地址</label>
+            <input type="text" id="ocrEndpoint" style="width:340px" placeholder="https://your-ocr-api.com/ocr">
+          </div>
+          <div class="set-row">
+            <label>鉴权 Key</label>
+            <input type="text" id="ocrKey" style="width:340px" placeholder="会作为 Authorization 头发送">
+          </div>
+          <div class="set-row">
+            <label>附加请求头</label>
+            <textarea id="ocrHeaders" rows="2" style="width:340px" placeholder="每行一条，格式：Header-Name: value"></textarea>
+          </div>
+          <p class="warn-box">插件会以 POST JSON <code>{"image":"&lt;base64&gt;"}</code> 调用该接口，并自动适配百度（words_result）、腾讯（TextDetections）、通用（text）等返回结构。图片会上传到第三方服务，请自行评估隐私风险。</p>
+        </div>
+        <div id="ocrLocalCfg" style="display:none">
+          <pre class="codebox" id="ocrLocalHint"></pre>
+        </div>
+        <div class="set-row" style="margin-top:8px">
+          <button class="p" id="btnOcrSave">保存 OCR 设置</button>
+          <span class="muted" id="ocrMsg"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>其他设置</h3>
+        <div class="set-row">
+          <label>学期第一周周一</label>
+          <input type="date" id="setStart">
+          <span class="muted">用于 ICS 导入时换算教学周</span>
+        </div>
+        <div class="set-row">
+          <label>课表显示</label>
+          <label style="min-width:0"><input type="checkbox" id="setWeekend" checked> 显示周六、周日</label>
+        </div>
+        <div class="set-row">
+          <label>筛选默认</label>
+          <label style="min-width:0"><input type="checkbox" id="setHide" checked> 默认隐藏不符合筛选条件的课程</label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>数据管理</h3>
+        <div class="set-row">
+          <button class="g" id="btnExportAll">导出全部数据（JSON）</button>
+          <button class="g" id="btnImportAll">导入数据</button>
+          <input type="file" id="fileImport" accept="application/json,.json" style="display:none">
+        </div>
+        <div class="set-row" style="margin-top:6px">
+          <button class="d sm" id="btnClearMy">清空我的课表</button>
+          <button class="d sm" id="btnClearMap">清空所有列映射记忆</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../lib/util.js"></script>
+  <script src="../lib/time-parser.js"></script>
+  <script src="../lib/ics.js"></script>
+  <script src="../lib/schedule.js"></script>
+  <script src="../lib/store.js"></script>
+  <script src="../content/detector.js"></script>
+  <script src="../lib/spreadsheet.js"></script>
+  <script src="../lib/ocr.js"></script>
+  <script src="../../vendor/xlsx.full.min.js"></script>
+  <script src="page.js"></script>
+
+  <!-- 通用确认弹窗（清空抓取结果等危险操作） -->
+  <div class="cpa-modal-mask" id="cpaConfirmMask" style="display:none">
+    <div class="cpa-modal" role="alertdialog" aria-modal="true">
+      <div class="cpa-modal-title" id="cpaConfirmTitle">请确认</div>
+      <div class="cpa-modal-msg" id="cpaConfirmMsg"></div>
+      <div class="cpa-modal-actions">
+        <button class="g" id="cpaConfirmCancel">取消</button>
+        <button class="d" id="cpaConfirmOk">确定</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

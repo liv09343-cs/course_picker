@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>选课助手</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="hd">
+    <div class="logo">选</div>
+    <div class="tt">
+      <b>选课助手</b>
+      <span id="siteName">未识别到网页</span>
+    </div>
+  </div>
+
+  <div class="pad">
+    <div class="btns">
+      <button id="btnDetect" class="primary">识别本页课程</button>
+      <button id="btnPick" class="ghost">手动点选一行</button>
+    </div>
+    <p class="tip" id="tip">打开选课页面后点「识别本页课程」；若自动识别不准，改用「手动点选一行」。</p>
+
+    <div class="grid" id="stats">
+      <div class="cell"><i id="nScraped">0</i><span>已抓取</span></div>
+      <div class="cell"><i id="nMy">0</i><span>我的课表</span></div>
+      <div class="cell"><i id="nCart">0</i><span>选课单</span></div>
+    </div>
+
+    <div class="blk">
+      <div class="blk-h">抓取结果冲突概览</div>
+      <div class="bars">
+        <div class="bar ok"><span>无冲突</span><b id="cOk">0</b></div>
+        <div class="bar warn"><span>可能冲突</span><b id="cWarn">0</b></div>
+        <div class="bar bad"><span>时间冲突</span><b id="cBad">0</b></div>
+        <div class="bar unk"><span>时间未解析</span><b id="cUnk">0</b></div>
+      </div>
+      <p class="tip" id="emptyTip">还没有抓取结果。</p>
+    </div>
+
+    <div class="foot">
+      <button id="btnOpen" class="primary wide">打开完整课表与选课单</button>
+      <button id="btnClearMapping" class="link">清除本站的列映射记忆</button>
+    </div>
+  </div>
+
+  <script src="../lib/util.js"></script>
+  <script src="../lib/time-parser.js"></script>
+  <script src="../lib/schedule.js"></script>
+  <script src="../lib/store.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

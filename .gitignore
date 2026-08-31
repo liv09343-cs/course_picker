@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+
+# 测试产物（不进发行包，但可保留在仓库）
+# test/ 保留
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 本地环境
+.venv/
+.env
