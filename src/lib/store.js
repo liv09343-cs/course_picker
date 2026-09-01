@@ -70,35 +70,111 @@
   };
   Store.setSettings = function (s) { return write(KEYS.settings, s); };
 
-  /* ---------- 我的课表 ---------- */
-  Store.getMySchedule = function () { return read(KEYS.mySchedule, []); };
-  Store.setMySchedule = function (list) { return write(KEYS.mySchedule, list || []); };
+  /* ---------- 我的课表（多份可切换） ----------
+   * 存储结构 v2：{ activeId: string, schedules: [ { id, name, courses: [...] } ] }
+   * 兼容 v1：若读到的仍是扁平数组（旧数据），自动迁移为单份「我的课表」。
+   */
+  function defaultSchedules() {
+    return { activeId: 'sch_default', schedules: [{ id: 'sch_default', name: '我的课表', courses: [] }] };
+  }
+  function findSchedule(s, id) {
+    for (var i = 0; i < s.schedules.length; i++) if (s.schedules[i].id === id) return s.schedules[i];
+    return null;
+  }
+  function activeSchedule(s) { return findSchedule(s, s.activeId) || s.schedules[0]; }
+
+  Store.getSchedules = function () {
+    return read(KEYS.mySchedule, null).then(function (v) {
+      if (!v) return defaultSchedules();
+      if (Array.isArray(v)) {
+        // v1 迁移：旧扁平数组 → 单份课表
+        return { activeId: 'sch_default', schedules: [{ id: 'sch_default', name: '我的课表', courses: v }] };
+      }
+      return v;
+    });
+  };
+  Store.setSchedules = function (obj) { return write(KEYS.mySchedule, obj); };
+
+  // 兼容旧调用：返回当前激活课表的课程数组
+  Store.getMySchedule = function () {
+    return Store.getSchedules().then(function (s) { return activeSchedule(s).courses; });
+  };
+  Store.setMySchedule = function (list) {
+    return Store.getSchedules().then(function (s) {
+      activeSchedule(s).courses = list || [];
+      return Store.setSchedules(s);
+    });
+  };
+
   Store.addMyCourses = function (courses) {
-    return Store.getMySchedule().then(function (list) {
+    return Store.getSchedules().then(function (s) {
+      var act = activeSchedule(s);
       // 仅对「完全相同」的课程去重（名称+代码+序号+地点+时间 一致才算同一节课），
       // 避免把同名但时间不同的另一节课（如相邻节次的不同教学班）误判为已存在而丢弃。
       var seen = {};
-      list.forEach(function (c) { seen[courseFingerprint(c)] = true; });
+      act.courses.forEach(function (c) { seen[courseFingerprint(c)] = true; });
       var added = 0;
       (courses || []).forEach(function (c) {
         var fp = courseFingerprint(c);
         if (seen[fp]) return;
         seen[fp] = true;
-        list.push(c);
+        act.courses.push(c);
         added++;
       });
-      return Store.setMySchedule(list).then(function () {
-        return { list: list, added: added, total: list.length };
+      return Store.setSchedules(s).then(function () {
+        return { list: act.courses, added: added, total: act.courses.length };
       });
     });
   };
   Store.removeMyCourse = function (id) {
-    return Store.getMySchedule().then(function (list) {
-      var next = list.filter(function (c) { return c.id !== id; });
-      return Store.setMySchedule(next).then(function () { return next; });
+    return Store.getSchedules().then(function (s) {
+      var act = activeSchedule(s);
+      act.courses = act.courses.filter(function (c) { return c.id !== id; });
+      return Store.setSchedules(s).then(function () { return act.courses; });
     });
   };
-  Store.clearMySchedule = function () { return write(KEYS.mySchedule, []); };
+  Store.clearMySchedule = function () {
+    return Store.getSchedules().then(function (s) {
+      activeSchedule(s).courses = [];
+      return Store.setSchedules(s);
+    });
+  };
+
+  /* 多份课表管理 */
+  Store.createSchedule = function (name) {
+    return Store.getSchedules().then(function (s) {
+      var id = 'sch_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      s.schedules.push({ id: id, name: name || ('课表' + (s.schedules.length + 1)), courses: [] });
+      return Store.setSchedules(s).then(function () { return { id: id, schedules: s.schedules }; });
+    });
+  };
+  Store.renameSchedule = function (id, name) {
+    return Store.getSchedules().then(function (s) {
+      var sch = findSchedule(s, id);
+      if (sch && name) sch.name = name;
+      return Store.setSchedules(s);
+    });
+  };
+  Store.deleteSchedule = function (id) {
+    return Store.getSchedules().then(function (s) {
+      if (s.schedules.length <= 1) return Promise.reject(new Error('至少保留一份课表'));
+      s.schedules = s.schedules.filter(function (x) { return x.id !== id; });
+      if (s.activeId === id) s.activeId = s.schedules[0].id;
+      return Store.setSchedules(s);
+    });
+  };
+  Store.switchSchedule = function (id) {
+    return Store.getSchedules().then(function (s) {
+      if (findSchedule(s, id)) s.activeId = id;
+      return Store.setSchedules(s);
+    });
+  };
+  Store.getActiveMeta = function () {
+    return Store.getSchedules().then(function (s) {
+      var a = activeSchedule(s);
+      return { id: a.id, name: a.name };
+    });
+  };
 
   /* ---------- 抓取结果 ---------- */
   Store.getScraped = function () { return read(KEYS.scraped, []); };
@@ -180,7 +256,7 @@
 
   Store.exportAll = function () {
     return Promise.all([
-      Store.getMySchedule(),
+      Store.getSchedules(),
       Store.getScraped(),
       Store.getCart(),
       Store.getSettings(),

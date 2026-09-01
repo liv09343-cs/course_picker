@@ -204,6 +204,34 @@ END:VCALENDAR"""
     t('removeScraped call', "CPA.store.removeScraped('x2'); true", None, True)
     t('removeScraped keeps others, drops target', "__cpa_store['cpa_scraped'].map(function(c){return c.id;}).join(',')", None, 'x1,x3')
 
+    # ---- 新增：多份课表（可切换、隔离、旧数据迁移、不可删最后一份） ----
+    # dukpy 跨 evaljs 会 flush microtask，故 setup / call / verify 分次求值。
+    t('multi-schedule migrate: flat array -> 1 schedule',
+      "__cpa_store['cpa_mySchedule']=[{id:'a',name:'A',sessions:[]},{id:'b',name:'B',sessions:[]}]; true", None, True)
+    t('multi-schedule getSchedules migrates',
+      "CPA.store.getSchedules().then(function(s){ __cpa_store.__mig={n:s.schedules.length,a:s.activeId,c:s.schedules[0].courses.length}; }); true", None, True)
+    t('multi-schedule migration result',
+      "__cpa_store.__mig.n + ',' + __cpa_store.__mig.a + ',' + __cpa_store.__mig.c", None, '1,sch_default,2')
+
+    t('multi-schedule setup for isolation',
+      "delete __cpa_store['cpa_mySchedule']; true", None, True)
+    t('multi-schedule create/switch/isolation',
+      "CPA.store.addMyCourses([{id:'a',name:'A',sessions:[]}]).then(function(){return CPA.store.createSchedule('方案B');}).then(function(r){return CPA.store.switchSchedule(r.id);}).then(function(){return CPA.store.addMyCourses([{id:'b',name:'B',sessions:[]}]);}).then(function(){return CPA.store.switchSchedule('sch_default');}).then(function(){return CPA.store.getSchedules();}).then(function(s){__cpa_store.__iso={def:(s.schedules[0].courses||[]).length,total:s.schedules.length};}); true", None, True)
+    t('multi-schedule isolation result',
+      "__cpa_store.__iso.def + ',' + __cpa_store.__iso.total", None, '1,2')
+
+    t('multi-schedule setup for delete',
+      "delete __cpa_store['cpa_mySchedule']; true", None, True)
+    t('multi-schedule delete keeps other + active switches',
+      "CPA.store.createSchedule('方案B').then(function(r){return CPA.store.addMyCourses([{id:'a',name:'A',sessions:[]}]).then(function(){return r.id;});}).then(function(bid){return CPA.store.switchSchedule(bid);}).then(function(){return CPA.store.addMyCourses([{id:'b',name:'B',sessions:[]}]);}).then(function(){return CPA.store.switchSchedule('sch_default');}).then(function(){return CPA.store.deleteSchedule('sch_default');}).then(function(){return CPA.store.getSchedules();}).then(function(s){__cpa_store.__del={n:s.schedules.length,c:(s.schedules[0].courses||[]).length,a:s.activeId};}); true", None, True)
+    t('multi-schedule delete result',
+      "__cpa_store.__del.n + ',' + __cpa_store.__del.c + ',' + (__cpa_store.__del.a!=='sch_default')", None, '1,1,true')
+
+    t('multi-schedule cannot delete last',
+      "delete __cpa_store['cpa_mySchedule']; CPA.store.deleteSchedule('sch_default').then(function(){__cpa_store.__last='deleted';}).catch(function(){return CPA.store.getSchedules();}).then(function(s){__cpa_store.__last=(s.schedules.length===1)?'kept1':'bug';}); true", None, True)
+    t('multi-schedule last-delete kept',
+      "__cpa_store.__last", None, 'kept1')
+
     # ---- 新增：冲突对照视图 / 课表网格覆盖（每节课次都要有色块） ----
     grid_2p = """
 (function(){

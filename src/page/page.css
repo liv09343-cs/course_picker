@@ -53,6 +53,17 @@ section.tab.on { display: block; }
 }
 .card > h3 .sub { font-weight: 400; color: var(--mut); font-size: 12px; }
 .muted { color: var(--mut); }
+
+/* 多份课表切换器（适老化：大点击区、清晰标签） */
+.sch-switch { background: #f7faff; border-color: #dbe7fb; }
+.sch-row { align-items: center; margin-bottom: 0; }
+.sch-select {
+  flex: 1 1 200px; min-width: 160px;
+  font-size: 14px; padding: 9px 10px; border-radius: 8px;
+  border: 1px solid var(--bd); background: #fff; color: var(--tx);
+}
+.sch-select:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
+.sch-switch button.sm:disabled { opacity: .45; cursor: not-allowed; }
 .empty { color: #9aa4b2; text-align: center; padding: 22px 0; font-size: 12px; }
 
 button {
