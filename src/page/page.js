@@ -25,7 +25,11 @@
     filter: null,
     hideUnmatched: true,
     excel: { sheets: [], rows: [], headers: [] },
-    img: { file: null, url: '', items: [], sel: null }
+    img: { file: null, url: '', items: [], sel: null },
+    courseDb: { activeId: 'db_default', databases: [{ id: 'db_default', name: '分类库', source: '', importedAt: '', entries: [] }] },
+    dbImport: [],
+    dbImportSource: 'excel',
+    dbExcel: { sheets: [] }
   };
 
   var view = { scale: 1, x: 0, y: 0 };
@@ -88,7 +92,7 @@
   }
 
   function loadAll() {
-    return Promise.all([Store.getSchedules(), Store.getScraped(), Store.getCart()])
+    return Promise.all([Store.getSchedules(), Store.getScraped(), Store.getCart(), Store.getCourseDb()])
       .then(function (r) {
         var s = r[0];
         state.schedules = s.schedules;
@@ -96,6 +100,7 @@
         state.my = activeSchCourses(s);
         state.scraped = r[1] || [];
         state.cart = r[2] || [];
+        state.courseDb = r[3];
         renderAll();
       });
   }
@@ -122,6 +127,13 @@
     renderFilterPanel();
     renderScraped();
     renderCart();
+    renderCourseDb();
+  }
+
+  function activeDbObj() {
+    var dbs = state.courseDb.databases || [];
+    for (var i = 0; i < dbs.length; i++) if (dbs[i].id === state.courseDb.activeId) return dbs[i];
+    return dbs[0];
   }
 
   function renderCounts() {
@@ -212,6 +224,11 @@
       if (!confirm('确定清空选课单吗？')) return;
       Store.clearCart().then(loadAll);
     });
+
+    bindCourseDb();
+    bindDbExcel();
+    bindDbPdf();
+    bindDbManual();
 
     bindSettings();
     buildPresetOptions();
@@ -823,6 +840,7 @@
   function bindFilter() {
     $('btnApplyFilter').addEventListener('click', function () {
       state.filter.categories = selectedIn('fCats', 'cat');
+      state.filter.dbCategories = selectedIn('fDbCats', 'dbcat');
       state.filter.locations = selectedIn('fLocs', 'loc');
       state.filter.locationKeyword = $('fLocKw').value;
       state.filter.capacityMin = numOrNull($('fCapMin').value);
@@ -891,8 +909,18 @@
       }).join('')
       : '<span class="muted">当前抓取数据里没有授课地点字段</span>';
 
+    // 分类库分类：来自当前激活分类库
+    var dbCats = CPA.courseDb.collectDbCategories(activeDbObj());
+    $('fDbCats').innerHTML = dbCats.length
+      ? dbCats.map(function (x) {
+        var on = state.filter.dbCategories.indexOf(x.category) !== -1;
+        return '<span class="ck2' + (on ? ' on' : '') + '" data-dbcat="' + esc(x.category) + '">' + esc(x.category) + ' · ' + x.count + '</span>';
+      }).join('')
+      : '<span class="muted">导入分类库后此处才会出现可选分类</span>';
+
     bindChips('fCats');
     bindChips('fLocs');
+    bindChips('fDbCats');
   }
 
   function bindChips(containerId) {
@@ -906,6 +934,10 @@
   function renderScraped() {
     var box = $('scList');
     $('scrapeGuide').style.display = state.scraped.length ? 'none' : 'block';
+
+    // 计算分类库匹配，挂到每门课（供筛选与徽章使用）
+    var dbMatch = CPA.courseDb.attachCategories(state.scraped, activeDbObj());
+    state.scraped.forEach(function (c) { c.dbCategory = dbMatch[c.id] || ''; });
 
     var matched = 0;
     var rows = state.scraped.map(function (c) {
@@ -988,6 +1020,7 @@
       + '<b>' + esc(c.name) + '</b>'
       + (c.teacher ? '<span class="tagx">' + esc(c.teacher) + '</span>' : '')
       + (c.credit ? '<span class="tagx">' + esc(c.credit) + ' 学分</span>' : '')
+      + (c.dbCategory ? '<span class="tagx dbtag">' + esc(c.dbCategory) + '</span>' : '')
       + (ok ? '' : '<span class="tagx">不符合筛选</span>')
       + '</div>'
       + '<div class="it-t">' + esc(S.courseTimeSummary(c)) + '</div>'
@@ -1076,6 +1109,13 @@
   }
 
   /* ================= 选课单 ================= */
+  function cartLegend() {
+    return '<div class="legend" style="margin-top:10px">'
+      + '<span class="lg"><i style="background:#3b82f6"></i>选课单课程</span>'
+      + '<span class="lg"><i style="background:#e2e8f0;border:1px dashed #94a3b8"></i>已有课表（固定时间）</span>'
+      + '</div>';
+  }
+
   function renderCart() {
     var box = $('cartList');
     $('cartCount').textContent = state.cart.length ? '共 ' + state.cart.length + ' 门' : '';
@@ -1086,10 +1126,16 @@
       if (v != null) credit += v;
     });
 
+    // 把当前激活「我的课表」课程作为固定底图叠加进选课单课表
+    var myGrid = (state.my || []).map(function (c) {
+      var o = {}; for (var k in c) if (Object.prototype.hasOwnProperty.call(c, k)) o[k] = c[k];
+      o._my = true; return o;
+    });
+
     if (!state.cart.length) {
       box.innerHTML = '<div class="empty">选课单是空的。到「抓取结果」里把想选的课加进来。</div>';
-      $('cartSelf').innerHTML = '';
-      renderGrid($('cartGrid'), [], {});
+      $('cartSelf').innerHTML = cartLegend();
+      renderGrid($('cartGrid'), myGrid, {});
       return;
     }
 
@@ -1111,7 +1157,7 @@
       self = '<div class="info-box" style="margin-top:12px">✅ 选课单内部没有时间冲突。</div>';
     }
     if (credit > 0) self += '<p class="muted" style="margin-top:8px">合计学分：' + credit + '</p>';
-    $('cartSelf').innerHTML = self;
+    $('cartSelf').innerHTML = self + cartLegend();
 
     box.innerHTML = state.cart.map(function (c) {
       var r = S.checkAgainstMySchedule(c, state.my);
@@ -1138,7 +1184,7 @@
       if (x.a) cartSessions.push(x.a);
       if (x.b) cartSessions.push(x.b);
     });
-    renderGrid($('cartGrid'), state.cart, { conflictSessions: cartSessions });
+    renderGrid($('cartGrid'), state.cart.concat(myGrid), { conflictSessions: cartSessions });
   }
 
   function copyCartText() {
@@ -1157,6 +1203,353 @@
     } else {
       window.prompt('复制以下内容：', text);
     }
+  }
+
+  /* ================= 课程分类库 ================= */
+  function setDbImport(entries, source, msg) {
+    state.dbImport = entries || [];
+    state.dbImportSource = source || 'excel';
+    $('dbImportMsg').textContent = (msg ? msg + ' · ' : '') +
+      (state.dbImport.length ? ('已解析 ' + state.dbImport.length + ' 条，可保存到下方选择的目标库')
+        : '没有可导入的条目（请确认有「分类」列）');
+  }
+
+  function bindCourseDb() {
+    var dbImpBtns = document.querySelectorAll('.imp-tabs button[data-dbimp]');
+    for (var i = 0; i < dbImpBtns.length; i++) {
+      dbImpBtns[i].addEventListener('click', function () {
+        for (var k = 0; k < dbImpBtns.length; k++) dbImpBtns[k].classList.toggle('on', dbImpBtns[k] === this);
+        var panes = document.querySelectorAll('.imp-pane[id^="dbp-"]');
+        for (var p = 0; p < panes.length; p++) panes[p].classList.toggle('on', panes[p].id === 'dbp-' + this.dataset.dbimp);
+      });
+    }
+
+    $('dbSelect').addEventListener('change', function () { Store.switchDb(this.value).then(loadAll); });
+    $('dbNew').addEventListener('click', function () {
+      var name = window.prompt('给新的分类库起个名字（如「2026春通识分类」「我校选修分类表」）：', '分类库' + (state.courseDb.databases.length + 1));
+      if (name === null) return;
+      Store.createDb(name.trim() || ('分类库' + (state.courseDb.databases.length + 1)))
+        .then(function (id) { return Store.switchDb(id); }).then(loadAll);
+    });
+    $('dbRename').addEventListener('click', function () {
+      var cur = activeDbObj().name;
+      var name = window.prompt('重命名当前分类库：', cur);
+      if (name === null) return;
+      Store.renameDb(state.courseDb.activeId, name.trim() || cur).then(loadAll);
+    });
+    $('dbDelete').addEventListener('click', function () {
+      if (state.courseDb.databases.length <= 1) { toast('至少保留一份分类库'); return; }
+      confirmModal('删除分类库', '将删除「' + activeDbObj().name + '」及其全部 ' + (activeDbObj().entries || []).length + ' 条分类数据，其它分类库不受影响。确定继续吗？')
+        .then(function (ok) {
+          if (!ok) return;
+          Store.deleteDb(state.courseDb.activeId).then(loadAll).catch(function (e) { toast(e.message || '删除失败'); });
+        });
+    });
+    $('dbClear').addEventListener('click', function () {
+      if (!(activeDbObj().entries || []).length) { toast('当前分类库为空'); return; }
+      confirmModal('清空条目', '将删除「' + activeDbObj().name + '」中的全部 ' + (activeDbObj().entries || []).length + ' 条分类数据，确定继续吗？')
+        .then(function (ok) { if (ok) Store.clearActiveDb().then(loadAll); });
+    });
+
+    $('dbImportConfirm').addEventListener('click', function () {
+      var entries = state.dbImport || [];
+      if (!entries.length) { alert('当前没有可导入的条目，请先解析 Excel / PDF 或手动录入。'); return; }
+      var target = $('dbTarget').value;
+      var p;
+      if (target === '__new__') {
+        var name = window.prompt('给新的分类库起个名字：', '分类库' + (state.courseDb.databases.length + 1));
+        if (name === null) return;
+        p = Store.createDb(name.trim() || ('分类库' + (state.courseDb.databases.length + 1)))
+          .then(function (id) { return Store.saveDbEntries(id, entries, state.dbImportSource); });
+      } else if (target === '__active__') {
+        p = Store.saveDbEntries(state.courseDb.activeId, entries, state.dbImportSource);
+      } else {
+        p = Store.saveDbEntries(target, entries, state.dbImportSource);
+      }
+      p.then(function () {
+        toast('已保存 ' + entries.length + ' 条到分类库');
+        setDbImport([], state.dbImportSource, '已保存');
+        return loadAll();
+      }).catch(function (e) { alert('保存失败：' + (e && e.message ? e.message : e)); });
+    });
+  }
+
+  function renderCourseDb() {
+    var dbs = state.courseDb.databases || [];
+    if ($('dbSelect')) {
+      $('dbSelect').innerHTML = dbs.map(function (d) {
+        return '<option value="' + esc(d.id) + '"' + (d.id === state.courseDb.activeId ? ' selected' : '') + '>' + esc(d.name) + '（' + ((d.entries || []).length) + '）</option>';
+      }).join('');
+    }
+    var adb = activeDbObj();
+    var entries = adb.entries || [];
+    var cats = CPA.courseDb.collectDbCategories(adb);
+    if ($('dbStats')) {
+      $('dbStats').innerHTML = '共 ' + dbs.length + ' 份分类库 · 当前「' + esc(adb.name) + '」含 <b>' + entries.length
+        + '</b> 条 · 分类 <b>' + cats.length + '</b> 个'
+        + (cats.length ? '：' + cats.map(function (c) { return esc(c.category) + '(' + c.count + ')'; }).join('、') : '');
+    }
+    if ($('dbEntryCount')) $('dbEntryCount').textContent = entries.length ? '(' + entries.length + ' 条)' : '';
+    if ($('dbEntryList')) {
+      $('dbEntryList').innerHTML = entries.length ? entries.slice().sort(function (a, b) {
+        return util.normalize(a.category) < util.normalize(b.category) ? -1 : 1;
+      }).map(function (e) {
+        return '<div class="item"><div class="it-main"><div class="it-h"><b>' + esc(e.name || '（无名称）') + '</b>'
+          + (e.code ? '<span class="tagx">' + esc(e.code) + '</span>' : '')
+          + (e.num ? '<span class="tagx num">' + esc(e.num) + '</span>' : '')
+          + '<span class="tagx dbtag">' + esc(e.category) + '</span></div>'
+          + (e.note ? '<div class="it-t">' + esc(e.note) + '</div>' : '')
+          + '</div></div>';
+      }).join('') : '<div class="empty">当前分类库还没有条目，导入或手动添加一些吧。</div>';
+    }
+    if ($('dbTarget')) {
+      $('dbTarget').innerHTML = '<option value="__active__">当前：「' + esc(adb.name) + '」（覆盖）</option>'
+        + dbs.map(function (d) { return '<option value="' + esc(d.id) + '">现有：「' + esc(d.name) + '」（覆盖）</option>'; }).join('')
+        + '<option value="__new__">＋ 新建一份分类库</option>';
+    }
+    if ($('dbDelete')) $('dbDelete').disabled = dbs.length <= 1;
+  }
+
+  /* ---------- Excel / CSV 导入分类库 ---------- */
+  function bindDbExcel() {
+    if (!SS.XLSX_READY()) {
+      $('dbLib').style.display = 'block';
+      $('dbLib').textContent = '表格解析库未加载（vendor/xlsx.full.min.js 缺失），目前只能导入 .csv / .tsv / .txt。';
+    }
+    $('dbParse').addEventListener('click', function () {
+      var f = $('dbFile').files && $('dbFile').files[0];
+      if (!f) { alert('请选择表格文件'); return; }
+      $('dbMsg').textContent = '读取中…';
+      SS.parseFile(f).then(function (res) {
+        state.dbExcel.sheets = res.sheets || [];
+        $('dbSheet').innerHTML = state.dbExcel.sheets.map(function (s, i) {
+          return '<option value="' + i + '">' + esc(s.name) + '（' + (s.rows ? s.rows.length : 0) + ' 行）</option>';
+        }).join('');
+        $('dbMsg').textContent = '共 ' + state.dbExcel.sheets.length + ' 个工作表'
+          + (state.dbExcel.sheets[0] ? '，' + state.dbExcel.sheets[0].rows.length + ' 行' : '');
+        loadDbExcelSheet();
+      }).catch(function (e) {
+        $('dbMsg').textContent = '读取失败：' + (e && e.message ? e.message : e);
+      });
+    });
+    $('dbSheet').addEventListener('change', loadDbExcelSheet);
+    $('dbHeaderRow').addEventListener('change', loadDbExcelSheet);
+  }
+
+  function loadDbExcelSheet() {
+    var idx = parseInt($('dbSheet').value || '0', 10);
+    var sheet = state.dbExcel.sheets[idx];
+    if (!sheet) return;
+    var hRow = parseInt($('dbHeaderRow').value || '0', 10);
+    var headers = [];
+    var rows = sheet.rows.slice();
+    if (hRow >= 0 && rows.length > hRow) {
+      headers = rows[hRow].slice();
+      rows = rows.slice(hRow + 1);
+    } else {
+      headers = SS.detectHeader(rows, CPA.courseDb.fieldFromHeader);
+      if (headers.length) rows = rows.slice(1);
+    }
+    renderDbMapping('dbPreview', rows, headers);
+  }
+
+  // 列字段映射 + 实时预览（与课程导入的 renderColumnMapping 同思路，但产出分类库条目）
+  function renderDbMapping(containerId, rows, headers) {
+    var box = $(containerId);
+    if (!rows || !rows.length) { box.style.display = 'none'; return; }
+    var width = 0;
+    rows.forEach(function (r) { if (r.length > width) width = r.length; });
+    if (headers && headers.length > width) width = headers.length;
+
+    var mapping = CPA.courseDb.autoMap(headers, rows);
+    var html = '<div style="font-weight:600;margin:0 0 6px;font-size:12px;color:#374151">列字段映射（请确认「分类」列已正确指定）</div>';
+    html += '<table><thead><tr><th style="width:40px">列</th><th>示例内容</th><th style="width:180px">字段</th></tr></thead><tbody>';
+    for (var c = 0; c < width; c++) {
+      var sample = '';
+      for (var r = 0; r < rows.length && !sample; r++) sample = rows[r] ? rows[r][c] : '';
+      html += '<tr><td class="muted">' + (c + 1) + '</td>'
+        + '<td>' + esc((headers && headers[c] ? '【' + headers[c] + '】' : '') + (sample || '（空）')) + '</td>'
+        + '<td><select class="cm" data-c="' + c + '">'
+        + CPA.courseDb.FIELDS.map(function (f) {
+          return '<option value="' + f.key + '"' + (mapping[c] === f.key ? ' selected' : '') + '>' + esc(f.label) + '</option>';
+        }).join('')
+        + '</select></td></tr>';
+    }
+    html += '</tbody></table>';
+    html += '<div id="dbmPrev" style="margin-top:10px"></div>';
+    box.innerHTML = html;
+    box.style.display = 'block';
+
+    var sels = box.querySelectorAll('.cm');
+    function currentMapping() {
+      var m = {};
+      for (var i = 0; i < sels.length; i++) m[+sels[i].dataset.c] = sels[i].value;
+      return m;
+    }
+    function refresh() {
+      var entries = CPA.courseDb.rowsToEntries(rows, currentMapping());
+      state.dbImport = entries;
+      var prev = box.querySelector('#dbmPrev');
+      if (!entries.length) {
+        prev.innerHTML = '<div class="empty">尚未解析出条目，请确认「分类」列已正确指定（每行需有分类，且代码/名称至少其一）。</div>';
+      } else {
+        renderDbEntriesEditable(prev, entries, 'excel');
+      }
+      setDbImport(entries, 'excel', '');
+    }
+    for (var i = 0; i < sels.length; i++) sels[i].addEventListener('change', refresh);
+    refresh();
+  }
+
+  /* ---------- PDF 导入分类库 ---------- */
+  function bindDbPdf() {
+    $('pdfParse').addEventListener('click', function () {
+      var f = $('pdfFile').files && $('pdfFile').files[0];
+      if (!f) { alert('请选择 PDF 文件'); return; }
+      var mode = $('pdfMode').value;
+      var analyze = ($('pdfAnalyzeMode') && $('pdfAnalyzeMode').value) || 'auto';
+      $('pdfMsg').textContent = '处理中…';
+      doPdf(f, mode).then(function (text) {
+        var entries = CPA.courseDb.parsePdfText(text, analyze);
+        setDbImport(entries, 'pdf', '');
+        renderPdfPreview(entries);
+        $('pdfMsg').textContent = entries.length
+          ? ('解析出 ' + entries.length + ' 条分类条目')
+          : '未从文字中解析出分类条目，可改用「解析粘贴的文字」、切换「解析模式」，或确认 PDF 是否为扫描件（需 OCR）。';
+      }).catch(function (e) {
+        $('pdfMsg').textContent = '失败：' + (e && e.message ? e.message : e);
+      });
+    });
+    $('pdfParseText').addEventListener('click', function () {
+      var text = $('pdfText').value;
+      if (!text.trim()) { alert('请先粘贴 PDF 文字'); return; }
+      var analyze = ($('pdfAnalyzeMode') && $('pdfAnalyzeMode').value) || 'auto';
+      var entries = CPA.courseDb.parsePdfText(text, analyze);
+      setDbImport(entries, 'pdf', '');
+      renderPdfPreview(entries);
+      $('pdfMsg').textContent = entries.length
+        ? ('解析出 ' + entries.length + ' 条分类条目')
+        : '未解析出分类条目，请尝试切换「解析模式」，或确认文字中包含「分类标题 + 课程」结构。';
+    });
+  }
+
+  function doPdf(file, mode) {
+    if (mode === 'ocr') {
+      if (!state.settings.ocr || (state.settings.ocr.provider !== 'local' && state.settings.ocr.provider !== 'cloud')) {
+        return Promise.reject(new Error('请先在「设置」页启用 OCR（本地 tesseract 或云端 API）'));
+      }
+      return CPA.courseDb.ocrPdf(file, state.settings.ocr, function (st) { $('pdfMsg').textContent = 'OCR：' + st; });
+    }
+    if (CPA.courseDb.PDF_READY()) {
+      return CPA.courseDb.pdfToText(file).catch(function (e) {
+        if (mode === 'text') throw e;
+        throw new Error('文本抽取失败（可能是扫描件）：' + (e && e.message ? e.message : e)
+          + '。请在「识别方式」选「扫描件（逐页 OCR）」并先在设置启用 OCR。');
+      });
+    }
+    return Promise.reject(new Error('PDF 解析库未加载（vendor/pdf.min.js 缺失），请用「粘贴文字」方式解析。'));
+  }
+
+  function renderPdfPreview(entries) {
+    var box = $('pdfPreview');
+    renderDbEntriesEditable(box, entries, 'pdf');
+  }
+
+  // 可编辑的分类库条目预览：就地修改代码/编号/名称/分类，实时同步到 state.dbImport
+  function renderDbEntriesEditable(box, entries, source) {
+    if (!entries || !entries.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    box.style.display = 'block';
+    function collect() {
+      var rows = box.querySelectorAll('tbody tr');
+      var out = [];
+      for (var i = 0; i < rows.length; i++) {
+        var ins = rows[i].querySelectorAll('input');
+        var code = util.normalize(ins[0].value), num = util.normalize(ins[1].value),
+          name = util.normalize(ins[2].value), cat = util.normalize(ins[3].value);
+        if (!cat) continue;
+        if (!name && !code && !num) continue;
+        out.push({ code: code, num: num, name: name, category: cat, note: '' });
+      }
+      return out;
+    }
+    function apply() {
+      var es = collect();
+      setDbImport(es, source, '');
+      var cnt = box.querySelector('.db-edt-cnt'); if (cnt) cnt.textContent = es.length;
+    }
+    function bindRow(tr) {
+      var ins = tr.querySelectorAll('input');
+      for (var i = 0; i < ins.length; i++) ins[i].addEventListener('input', apply);
+      tr.querySelector('.edt-del').addEventListener('click', function () { tr.remove(); apply(); });
+    }
+    function addRow(p) {
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td><input type="text" value="' + esc((p && p.code) || '') + '"></td>'
+        + '<td><input type="text" value="' + esc((p && p.num) || '') + '"></td>'
+        + '<td><input type="text" value="' + esc((p && p.name) || '') + '"></td>'
+        + '<td><input type="text" value="' + esc((p && p.category) || '') + '"></td>'
+        + '<td class="act"><button type="button" class="d sm edt-del" title="删除此行">✕</button></td>';
+      box.querySelector('tbody').appendChild(tr);
+      bindRow(tr);
+      tr.querySelector('input').focus();
+    }
+    var html = '<div class="muted" style="margin-bottom:5px">预览（可直接修改，共 <span class="db-edt-cnt">' + entries.length + '</span> 条；分类为空的行不会导入）</div>';
+    html += '<table class="db-edt"><thead><tr><th>课程代码</th><th>课程编号</th><th>课程名称</th><th>分类（必填）</th><th></th></tr></thead><tbody>';
+    entries.forEach(function (e) {
+      html += '<tr>'
+        + '<td><input type="text" value="' + esc(e.code || '') + '"></td>'
+        + '<td><input type="text" value="' + esc(e.num || '') + '"></td>'
+        + '<td><input type="text" value="' + esc(e.name || '') + '"></td>'
+        + '<td><input type="text" value="' + esc(e.category || '') + '"></td>'
+        + '<td class="act"><button type="button" class="d sm edt-del" title="删除此行">✕</button></td>'
+        + '</tr>';
+    });
+    html += '</tbody></table>';
+    html += '<button type="button" class="g sm db-edt-add" style="margin-top:6px">＋ 添加一行</button>';
+    box.innerHTML = html;
+    var rows = box.querySelectorAll('tbody tr');
+    for (var i = 0; i < rows.length; i++) bindRow(rows[i]);
+    box.querySelector('.db-edt-add').addEventListener('click', function () { addRow(); apply(); });
+  }
+
+  /* ---------- 手动录入分类库 ---------- */
+  function bindDbManual() {
+    $('dbManualAdd').addEventListener('click', function () { addManualDbRow(); });
+    renderManualRows();
+  }
+
+  function renderManualRows() {
+    $('dbManualRows').innerHTML = '';
+    addManualDbRow();
+  }
+
+  function addManualDbRow(code, num, name, cat) {
+    var row = document.createElement('div');
+    row.className = 'dbtr';
+    row.innerHTML = '<input type="text" placeholder="课程代码 MATH1001" value="' + esc(code || '') + '">'
+      + '<input type="text" placeholder="课程编号 0003" value="' + esc(num || '') + '">'
+      + '<input type="text" placeholder="如 高等数学A" value="' + esc(name || '') + '">'
+      + '<input type="text" placeholder="如 数理基础类" value="' + esc(cat || '') + '">'
+      + '<button class="d sm" type="button">删除</button>';
+    row.querySelector('button').addEventListener('click', function () { row.remove(); refreshManual(); });
+    var ins = row.querySelectorAll('input');
+    for (var i = 0; i < ins.length; i++) ins[i].addEventListener('input', refreshManual);
+    $('dbManualRows').appendChild(row);
+    refreshManual();
+  }
+
+  function refreshManual() {
+    var rows = $('dbManualRows').children;
+    var entries = [];
+    for (var i = 0; i < rows.length; i++) {
+      var ins = rows[i].querySelectorAll('input');
+      var code = util.normalize(ins[0].value), num = util.normalize(ins[1].value),
+        name = util.normalize(ins[2].value), cat = util.normalize(ins[3].value);
+      if (!cat) continue;
+      if (!name && !code && !num) continue;
+      entries.push({ code: code, num: num, name: name, category: cat, note: '' });
+    }
+    setDbImport(entries, 'manual', '');
   }
 
   /* ================= 设置 ================= */

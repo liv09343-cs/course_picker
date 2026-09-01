@@ -231,6 +231,7 @@
   S.emptyFilter = function () {
     return {
       categories: [],
+      dbCategories: [],
       locations: [],
       locationKeyword: '',
       capacityMin: null, capacityMax: null,
@@ -242,6 +243,7 @@
   S.isFilterActive = function (f) {
     if (!f) return false;
     return !!(f.categories && f.categories.length) ||
+      !!(f.dbCategories && f.dbCategories.length) ||
       !!(f.locations && f.locations.length) ||
       !!util.normalize(f.locationKeyword) ||
       f.capacityMin != null || f.capacityMax != null ||
@@ -262,6 +264,11 @@
     if (f.categories && f.categories.length) {
       var cat = util.normalize(course.category);
       if (!cat || f.categories.indexOf(cat) === -1) return false;
+    }
+
+    if (f.dbCategories && f.dbCategories.length) {
+      var dbc = util.normalize(course.dbCategory);
+      if (!dbc || f.dbCategories.indexOf(dbc) === -1) return false;
     }
 
     if (f.locations && f.locations.length) {
@@ -393,6 +400,7 @@
           var isConf = conflictSessions.indexOf(it.session) !== -1;
           var isOv = !!overlaySet[c.id];
           var isCont = !it.isHead;
+          var isMy = !!c._my;
           var title = c.name + ' ' + S.sessionLabel(it.session) + (c.location ? ' @' + c.location : '');
           var inner;
           if (isCont) {
@@ -405,8 +413,8 @@
             inner = '<span class="gn">' + util.escapeHtml(c.name) + '</span>'
               + '<span class="gl">' + util.escapeHtml(sub) + '</span>';
           }
-          html += '<div class="gb' + (isConf ? ' conf' : '') + (isOv ? ' ov' : '') + (isCont ? ' cont' : '') + '"'
-            + ' style="background:' + util.escapeHtml(c.color || '#3b82f6') + '" title="' + util.escapeHtml(title) + '">'
+          html += '<div class="gb' + (isConf ? ' conf' : '') + (isOv ? ' ov' : '') + (isCont ? ' cont' : '') + (isMy ? ' myc' : '') + '"'
+            + ' style="background:' + (isMy ? '#e2e8f0' : util.escapeHtml(c.color || '#3b82f6')) + '" title="' + util.escapeHtml(title) + '">'
             + inner + '</div>';
         });
         html += '</div>';

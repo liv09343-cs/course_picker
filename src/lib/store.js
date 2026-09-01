@@ -13,7 +13,8 @@
     scraped: 'cpa_scraped',
     cart: 'cpa_cart',
     settings: 'cpa_settings',
-    mappings: 'cpa_mappings'
+    mappings: 'cpa_mappings',
+    courseDb: 'cpa_courseDb'
   };
   Store.KEYS = KEYS;
 
@@ -254,13 +255,95 @@
     });
   };
 
+  /* ---------- 课程分类库（多份命名） ----------
+   * 存储结构：{ activeId, databases:[ { id, name, source, importedAt, entries:[{code,name,category}] } ] }
+   * 兼容旧格式：若读到的仍是单份对象（含 entries 数组），自动迁移为单份「分类库」。
+   */
+  function defaultCourseDb() {
+    return { activeId: 'db_default', databases: [{ id: 'db_default', name: '分类库', source: '', importedAt: '', entries: [] }] };
+  }
+  function findDb(s, id) {
+    for (var i = 0; i < s.databases.length; i++) if (s.databases[i].id === id) return s.databases[i];
+    return null;
+  }
+  function activeDb(s) { return findDb(s, s.activeId) || s.databases[0]; }
+
+  Store.getCourseDb = function () {
+    return read(KEYS.courseDb, null).then(function (v) {
+      if (!v) return defaultCourseDb();
+      if (Array.isArray(v.databases)) return v;
+      // 旧格式：单份对象 {entries,source,importedAt}，或直接是条目数组 → 迁移为一份「分类库」
+      var entries = Array.isArray(v) ? v : (v.entries || []);
+      return {
+        activeId: 'db_default',
+        databases: [{ id: 'db_default', name: '分类库', source: v.source || '', importedAt: v.importedAt || '', entries: entries }]
+      };
+    });
+  };
+  Store.setCourseDb = function (obj) { return write(KEYS.courseDb, obj); };
+
+  Store.getActiveDb = function () { return Store.getCourseDb().then(activeDb); };
+
+  // 新建一份空的分类库，返回其 id
+  Store.createDb = function (name) {
+    return Store.getCourseDb().then(function (s) {
+      var id = 'db_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      s.databases.push({ id: id, name: name || ('分类库' + (s.databases.length + 1)), source: '', importedAt: '', entries: [] });
+      return Store.setCourseDb(s).then(function () { return id; });
+    });
+  };
+
+  // 写入/替换某份库的条目（覆盖式）
+  Store.saveDbEntries = function (id, entries, source) {
+    return Store.getCourseDb().then(function (s) {
+      var db = findDb(s, id);
+      if (!db) return Promise.reject(new Error('找不到该分类库'));
+      db.entries = entries || [];
+      db.source = source || db.source || '';
+      db.importedAt = new Date().toISOString();
+      return Store.setCourseDb(s).then(function () { return db; });
+    });
+  };
+
+  Store.renameDb = function (id, name) {
+    return Store.getCourseDb().then(function (s) {
+      var db = findDb(s, id);
+      if (db && name) db.name = name;
+      return Store.setCourseDb(s);
+    });
+  };
+
+  Store.deleteDb = function (id) {
+    return Store.getCourseDb().then(function (s) {
+      if (s.databases.length <= 1) return Promise.reject(new Error('至少保留一份分类库'));
+      s.databases = s.databases.filter(function (x) { return x.id !== id; });
+      if (s.activeId === id) s.activeId = s.databases[0].id;
+      return Store.setCourseDb(s);
+    });
+  };
+
+  Store.switchDb = function (id) {
+    return Store.getCourseDb().then(function (s) {
+      if (findDb(s, id)) s.activeId = id;
+      return Store.setCourseDb(s);
+    });
+  };
+
+  Store.clearActiveDb = function () {
+    return Store.getCourseDb().then(function (s) {
+      activeDb(s).entries = [];
+      return Store.setCourseDb(s);
+    });
+  };
+
   Store.exportAll = function () {
     return Promise.all([
       Store.getSchedules(),
       Store.getScraped(),
       Store.getCart(),
       Store.getSettings(),
-      Store.getMappings()
+      Store.getMappings(),
+      Store.getCourseDb()
     ]).then(function (r) {
       return {
         version: 1,
@@ -269,7 +352,8 @@
         scraped: r[1],
         cart: r[2],
         settings: r[3],
-        mappings: r[4]
+        mappings: r[4],
+        courseDb: r[5]
       };
     });
   };
@@ -280,7 +364,8 @@
       write(KEYS.mySchedule, data.mySchedule || []),
       write(KEYS.scraped, data.scraped || []),
       write(KEYS.cart, data.cart || []),
-      write(KEYS.mappings, data.mappings || {})
+      write(KEYS.mappings, data.mappings || {}),
+      write(KEYS.courseDb, data.courseDb || defaultCourseDb())
     ]).then(function () {
       if (data.settings) return write(KEYS.settings, data.settings);
     });

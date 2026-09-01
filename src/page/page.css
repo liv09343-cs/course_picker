@@ -289,3 +289,41 @@ textarea { width: 100%; resize: vertical; line-height: 1.6; }
   background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
   border-radius: 8px; padding: 8px 11px; font-size: 12px; line-height: 1.6; margin-bottom: 12px;
 }
+
+/* ---------- 课程分类库 ---------- */
+.db-stats { margin-top: 10px; font-size: 12.5px; color: #475569; line-height: 1.7; }
+.db-stats b { color: #334155; }
+/* 分类库分类徽章：与「类型」徽章区分，用柔和紫 */
+.tagx.dbtag { background: #f3e8ff; color: #7e22ce; font-weight: 600; }
+/* 课程编号徽章（纯数字序号，保留前导0）：与代码徽章区分，用柔和蓝 */
+.tagx.num { background: #e0f2fe; color: #0369a1; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 手动录入表格（课程代码 / 课程编号 / 课程名称 / 分类 / 删除） */
+.dbtable { border: 1px solid var(--bd); border-radius: 8px; overflow: hidden; }
+.dbth, .dbtr {
+  display: grid; grid-template-columns: 1.1fr 0.9fr 1.4fr 1.2fr 56px; gap: 1px;
+  background: #f1f5f9;
+}
+.dbth { background: #eef2f7; }
+.dbth span { padding: 7px 9px; font-size: 11.5px; color: var(--mut); font-weight: 600; }
+.dbtr { background: #fff; }
+.dbtr > input { border: 0; border-radius: 0; padding: 7px 9px; font-size: 12.5px; background: #fff; }
+.dbtr > input:focus { background: #f7faff; }
+.dbtr > button { margin: 4px auto; }
+
+/* 可编辑导入预览表 */
+.db-edt { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12.5px; }
+.db-edt th, .db-edt td { border: 1px solid var(--bd); padding: 0; }
+.db-edt th { background: #eef2f7; padding: 6px 8px; font-size: 11.5px; color: var(--mut); text-align: left; font-weight: 600; }
+.db-edt td { background: #fff; }
+.db-edt td input { width: 100%; border: 0; padding: 6px 8px; font-size: 12.5px; background: #fff; box-sizing: border-box; }
+.db-edt td input:focus { background: #f7faff; outline: 2px solid #bfdbfe; outline-offset: -2px; }
+.db-edt td.act { text-align: center; width: 44px; }
+
+/* 课表网格中「已有课表」叠加块的弱化样式 */
+.gb.myc { color: #475569; border: 1px dashed #94a3b8; }
+/* 课表图例 */
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.legend .lg { display: inline-flex; align-items: center; font-size: 12px; color: #475569; }
+.legend .lg i { width: 14px; height: 10px; border-radius: 2px; margin-right: 6px; display: inline-block; }
+

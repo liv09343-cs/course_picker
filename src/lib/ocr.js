@@ -26,12 +26,13 @@
   O.LOCAL_FILES = LOCAL_FILES;
 
   O.LOCAL_HINT = [
-    '本地 OCR 需要手动放置以下文件到插件目录：',
-    '1. 下载 tesseract.js 发行包（https://github.com/naptha/tesseract.js/releases）',
-    '   把 tesseract.min.js 与 worker.min.js 放到  vendor/tesseract/',
-    '2. 下载中文模型（https://github.com/tesseract-ocr/tessdata_fast 的 chi_sim.traineddata，需 gzip 压缩）',
-    '   放到  vendor/tessdata/chi_sim.traineddata.gz',
-    '放置完成后回到 edge://extensions/ 重新加载插件即可。'
+    '本地 OCR（tesseract.js，完全离线、不上传任何数据）需要以下资源，可由脚本一键拉取：',
+    '  在仓库根目录执行： python tools/fetch_ocr_assets.py',
+    '该脚本会把这些文件下载到插件目录（约 25MB，仅首次需要）：',
+    '  vendor/tesseract/tesseract.min.js、worker.min.js、tesseract-core.wasm(.js)',
+    '  vendor/tessdata/chi_sim.traineddata.gz（简体中文模型，必选）、eng.traineddata.gz（英文，可选）',
+    '放置完成后回到 edge://extensions/ 重新加载插件，并在「设置」里把 OCR 方式选为「本地 OCR」即可。',
+    '说明：本地 OCR 对扫描件中文的识别率一般，复杂排版建议先转文字 PDF（pdf.js 可直接抽取）或用云端 OCR。'
   ].join('\n');
 
   function extUrl(path) {
@@ -90,14 +91,25 @@
   /* ---------- 本地 OCR ---------- */
   function recognizeLocal(file, onProgress) {
     return loadScript(extUrl('vendor/tesseract/tesseract.min.js')).then(function () {
-      if (typeof Tesseract === 'undefined') throw new Error('tesseract.js 未正确加载');
+      if (typeof Tesseract === 'undefined') {
+        throw new Error('tesseract.js 未正确加载：请先运行 tools/fetch_ocr_assets.py 拉取本地 OCR 资源到 vendor/');
+      }
+      var base = extUrl('vendor/tesseract/');
       var langs = 'chi_sim+eng';
       return Tesseract.recognize(file, langs, {
+        workerPath: base + 'worker.min.js',
+        corePath: base + 'tesseract-core.wasm.js',
         langPath: extUrl('vendor/tessdata'),
         gzip: true,
         logger: function (m) {
           if (onProgress && m && m.status) onProgress(m.status, m.progress || 0);
         }
+      }).catch(function (e) {
+        var msg = String((e && e.message) || e);
+        if (msg.indexOf('chi_sim') !== -1 || msg.indexOf('traineddata') !== -1) {
+          throw new Error('中文识别模型缺失：请运行 tools/fetch_ocr_assets.py 下载 vendor/tessdata/chi_sim.traineddata.gz');
+        }
+        throw e;
       }).then(function (res) {
         return { text: (res && res.data && res.data.text) || '', raw: res };
       });

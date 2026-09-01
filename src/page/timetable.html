@@ -12,6 +12,7 @@
       <button data-tab="my" class="on">我的课表<span class="cnt" id="cntMy"></span></button>
       <button data-tab="scraped">抓取结果<span class="cnt" id="cntScraped"></span></button>
       <button data-tab="cart">选课单<span class="cnt" id="cntCart"></span></button>
+      <button data-tab="courseDb">分类库</button>
       <button data-tab="settings">设置</button>
     </nav>
   </header>
@@ -211,6 +212,11 @@
             <input type="text" id="fLocKw" placeholder="或输入地点关键词，多个用逗号分隔（如：教三,实验楼）">
           </div>
           <div class="fgrp">
+            <div class="flabel">分类库分类</div>
+            <div class="multi" id="fDbCats"></div>
+            <span class="muted">导入分类库后此处才会出现可选分类</span>
+          </div>
+          <div class="fgrp">
             <div class="flabel">数值区间</div>
             <div class="rng">容量 <input type="number" id="fCapMin" placeholder="最小"> — <input type="number" id="fCapMax" placeholder="最大"></div>
             <div class="rng">放课名额 <input type="number" id="fQuotaMin" placeholder="最小"> — <input type="number" id="fQuotaMax" placeholder="最大"></div>
@@ -273,6 +279,110 @@
           <h3>选课单课表预览</h3>
           <div class="grid-wrap" id="cartGrid"></div>
         </div>
+      </div>
+    </section>
+
+    <!-- ============ 课程分类库 ============ -->
+    <section class="tab" id="tab-courseDb">
+      <div class="card">
+        <h3>当前分类库 <span class="sub">可新建多份分类库并切换；选中的一份用于匹配与筛选</span></h3>
+        <div class="form-row sch-row">
+          <select id="dbSelect" class="sch-select"></select>
+          <button class="g sm" id="dbNew" type="button">＋ 新建</button>
+          <button class="g sm" id="dbRename" type="button">重命名</button>
+          <button class="d sm" id="dbDelete" type="button">删除</button>
+          <button class="d sm" id="dbClear" type="button">清空条目</button>
+        </div>
+        <div class="db-stats" id="dbStats"></div>
+      </div>
+
+      <div class="card">
+        <h3>导入分类数据 <span class="sub">从 Excel/CSV、PDF（文本或扫描件）导入，或手动录入</span></h3>
+        <div class="imp-tabs">
+          <button class="on" data-dbimp="excel">Excel / CSV</button>
+          <button data-dbimp="pdf">PDF</button>
+          <button data-dbimp="manual">手动录入</button>
+        </div>
+
+        <!-- Excel / CSV -->
+        <div class="imp-pane on" id="dbp-excel">
+          <p class="muted" style="margin-bottom:8px">支持 <b>.xlsx / .xls / .csv / .tsv</b>。每行至少包含「分类」列（必备）以及「课程代码」或「课程名称」之一。上传后自动识别表头并映射列，可手动修正。</p>
+          <div class="form-row">
+            <div class="fld w2"><label>选择表格文件</label><input type="file" id="dbFile" accept=".xlsx,.xls,.csv,.tsv,.txt"></div>
+            <div class="fld w1"><label>工作表</label><select id="dbSheet"></select></div>
+            <div class="fld w1"><label>表头所在行</label>
+              <select id="dbHeaderRow">
+                <option value="0">第 1 行（推荐）</option>
+                <option value="1">第 2 行</option>
+                <option value="2">第 3 行</option>
+                <option value="-1">无表头</option>
+              </select>
+            </div>
+            <div class="fld"><label>&nbsp;</label><button class="p" id="dbParse">读取表格</button></div>
+          </div>
+          <p class="muted" id="dbMsg" style="margin-top:8px"></p>
+          <div class="info-box" id="dbLib" style="display:none;margin-top:10px"></div>
+          <div class="preview" id="dbPreview" style="display:none"></div>
+        </div>
+
+        <!-- PDF -->
+        <div class="imp-pane" id="dbp-pdf">
+          <p class="muted" style="margin-bottom:8px">
+            <b>文本型 PDF</b>：直接上传，插件用内置 pdf.js 抽取文字并解析分类。<br>
+            <b>扫描件 / 图片型 PDF</b>：需先在「设置」启用 OCR（本地 tesseract 或云端 API），插件会把每页渲染后逐页识别。<br>
+            也可以直接把 PDF 里复制出的文字粘贴到下方文本框解析（最稳，不依赖任何库）。
+          </p>
+          <div class="form-row">
+            <div class="fld w2"><label>选择 PDF 文件</label><input type="file" id="pdfFile" accept=".pdf,application/pdf"></div>
+            <div class="fld w1"><label>识别方式</label>
+              <select id="pdfMode">
+                <option value="auto">自动（文本型直接抽，否则提示用 OCR）</option>
+                <option value="text">仅文本型（pdf.js 抽文字）</option>
+                <option value="ocr">扫描件（逐页 OCR）</option>
+              </select>
+            </div>
+            <div class="fld w1"><label>解析模式</label>
+              <select id="pdfAnalyzeMode">
+                <option value="auto">自动（先分段目录，不足再试字段块）</option>
+                <option value="sectioned">分段目录式（标题 + 课程行）</option>
+                <option value="labeled">字段块式（标签：值）</option>
+              </select>
+            </div>
+            <div class="fld"><label>&nbsp;</label><button class="p" id="pdfParse">解析 PDF</button></div>
+          </div>
+          <p class="muted" id="pdfMsg" style="margin-top:8px"></p>
+          <label class="muted" style="display:block;margin-top:8px">或粘贴从 PDF 复制的文字</label>
+          <textarea id="pdfText" rows="5" placeholder="把 PDF 里的文字复制粘贴到这里，插件会尝试识别分类与各课程"></textarea>
+          <div class="form-row" style="margin-top:8px">
+            <button class="g" id="pdfParseText">解析粘贴的文字</button>
+          </div>
+          <div class="preview" id="pdfPreview" style="display:none"></div>
+        </div>
+
+        <!-- 手动录入 -->
+        <div class="imp-pane" id="dbp-manual">
+          <p class="muted" style="margin-bottom:8px">逐行添加课程与所属分类。点击「＋ 添加一行」继续，完成后在下方选择保存到哪份分类库。</p>
+          <div class="dbtable" id="dbManualTable">
+            <div class="dbth"><span>课程代码</span><span>课程编号</span><span>课程名称</span><span>分类（必填）</span><span></span></div>
+            <div id="dbManualRows"></div>
+          </div>
+          <div class="form-row" style="margin-top:8px">
+            <button class="g sm" id="dbManualAdd">＋ 添加一行</button>
+            <span class="muted" id="dbManualMsg"></span>
+          </div>
+        </div>
+
+        <div class="form-row" style="margin-top:14px;border-top:1px dashed var(--bd);padding-top:12px">
+          <label class="ckl">保存到：</label>
+          <select id="dbTarget" class="sch-select" style="flex:0 1 220px"></select>
+          <button class="p" id="dbImportConfirm">导入并保存</button>
+          <span class="muted" id="dbImportMsg"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>已导入条目 <span class="sub" id="dbEntryCount"></span></h3>
+        <div class="list" id="dbEntryList"></div>
       </div>
     </section>
 
@@ -365,7 +475,9 @@
   <script src="../content/detector.js"></script>
   <script src="../lib/spreadsheet.js"></script>
   <script src="../lib/ocr.js"></script>
+  <script src="../lib/courseDb.js"></script>
   <script src="../../vendor/xlsx.full.min.js"></script>
+  <script src="../../vendor/pdf.min.js"></script>
   <script src="page.js"></script>
 
   <!-- 通用确认弹窗（清空抓取结果等危险操作） -->

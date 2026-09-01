@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """JS 语法检查 + 核心逻辑单元测试（通过 dukpy 在 Duktape JS 引擎中运行）"""
+import json
 import os
 import sys
 import esprima
@@ -16,6 +17,7 @@ LIB_FILES = [
     'src/lib/store.js',
     'src/lib/spreadsheet.js',
     'src/lib/ocr.js',
+    'src/lib/courseDb.js',
     'src/content/detector.js',
 ]
 ALL_FILES = LIB_FILES + [
@@ -36,6 +38,39 @@ def check_syntax(path):
         return None
     except Exception as e:
         return str(e)
+
+
+def check_resources():
+    """静态检查：依赖文件是否齐全、页面是否引用、版本号是否已升级（防止打包漏文件）"""
+    problems = []
+    for p in ['vendor/xlsx.full.min.js', 'vendor/pdf.min.js', 'vendor/pdf.worker.min.js',
+              'src/lib/courseDb.js', 'src/page/timetable.html']:
+        full = os.path.join(ROOT, p)
+        if not os.path.exists(full):
+            problems.append('缺少文件: ' + p)
+        elif os.path.getsize(full) == 0:
+            problems.append('文件为空: ' + p)
+
+    html_path = os.path.join(ROOT, 'src/page/timetable.html')
+    if os.path.exists(html_path):
+        with open(html_path, 'r', encoding='utf-8') as f:
+            html = f.read()
+        for frag, desc in [('../lib/courseDb.js', '分类库脚本'),
+                           ('pdf.min.js', 'pdf.js'),
+                           ('id="tab-courseDb"', '分类库面板'),
+                           ('id="fDbCats"', '分类筛选组'),
+                           ('data-tab="courseDb"', '分类库入口按钮')]:
+            if frag not in html:
+                problems.append('timetable.html 缺少%s引用: %s' % (desc, frag))
+
+    mpath = os.path.join(ROOT, 'manifest.json')
+    if os.path.exists(mpath):
+        with open(mpath, 'r', encoding='utf-8') as f:
+            mani = json.load(f)
+        ver = mani.get('version', '')
+        if not ver.startswith('2.'):
+            problems.append('manifest 版本未升到 2.x: ' + (ver or '(空)'))
+    return problems
 
 
 def load_libs():
@@ -344,6 +379,225 @@ END:VCALENDAR"""
     pure_per = "{name:'夜课3',color:'#3b82f6',sessions:[{dayOfWeek:3,periodStart:9,periodEnd:10}]}"
     t('grid pure period 9-10 stays at 9-10', grid_rows_of('夜课3', pure_per), None, '9,10')
 
+    # _my 标记：选课单网格把「已有课表」作为弱化底图叠加
+    t('grid marks _my course with myc class and muted background',
+      "(function(){var c={id:'old',name:'已修课',color:'#3b82f6',sessions:[{dayOfWeek:1,periodStart:1,periodEnd:2}]}; c._my=true;"
+      "var h=CPA.schedule.renderGridHtml([c],{periodTable:CPA.time.DEFAULT_PERIODS,showWeekend:false,overlaySet:{},conflictSessions:[]});"
+      "return (h.indexOf('myc')!==-1 && h.indexOf('#e2e8f0')!==-1)?'yes':'no';})()",
+      None, 'yes')
+    t('grid normal course NOT marked myc',
+      "(function(){var c={id:'n',name:'新课',sessions:[{dayOfWeek:1,periodStart:1,periodEnd:2}]};"
+      "var h=CPA.schedule.renderGridHtml([c],{periodTable:CPA.time.DEFAULT_PERIODS,showWeekend:false,overlaySet:{},conflictSessions:[]});"
+      "return h.indexOf('myc')===-1?'yes':'no';})()",
+      None, 'yes')
+
+    # ================= v2.0.0：课程分类库（导入 / 匹配 / 筛选 / 多份库） =================
+    # ---- 表头识别：category 必须优先于 name，否则「课程类型」会被「课程」抢走 ----
+    t('db field: 课程代码', "CPA.courseDb.fieldFromHeader('课程代码')", None, 'code')
+    t('db field: 课程名称', "CPA.courseDb.fieldFromHeader('课程名称')", None, 'name')
+    t('db field: 分类', "CPA.courseDb.fieldFromHeader('分类')", None, 'category')
+    t('db field: 课程类型 -> category (not name)', "CPA.courseDb.fieldFromHeader('课程类型')", None, 'category')
+    t('db field: 课组 -> category', "CPA.courseDb.fieldFromHeader('所属课组')", None, 'category')
+    t('db field: 备注', "CPA.courseDb.fieldFromHeader('备注')", None, 'note')
+
+    automap_expr = """
+(function(){
+  var m=CPA.courseDb.autoMap(['课程代码','课程名称','所属课组'],
+    [['MATH1001','高等数学A','数理类'],['PHYS1002','大学物理','数理类']]);
+  return [m[0],m[1],m[2]].join(',');
+})()
+"""
+    t('db autoMap by header', automap_expr, None, 'code,name,category')
+
+    automap2 = """
+(function(){
+  // 表头无意义时靠内容兜底：字母+数字列判为代码，较长中文列判为名称
+  var m=CPA.courseDb.autoMap(['A','B'],
+    [['MATH1001','高等数学A'],['PHYS1002','大学物理'],['CHEM1003','普通化学']]);
+  return [m[0]||'',m[1]||''].join(',');
+})()
+"""
+    t('db autoMap by content fallback', automap2, None, 'code,name')
+
+    rows2e = """
+(function(){
+  var mapping={0:'code',1:'name',2:'category'};
+  var rows=[['MATH1001','高等数学A','数理类'],['','','数理类'],['PHYS1002','大学物理',''],['','大学英语','人文类']];
+  var e=CPA.courseDb.rowsToEntries(rows, mapping);
+  return [e.length, e[0].category, e[1].name, e[1].code].join(',');
+})()
+"""
+    t('db rowsToEntries skips rows without category / without name+code', rows2e, None, '2,数理类,大学英语,')
+
+    # ---- 与抓取课程匹配：代码为主键，名称为辅助 ----
+    match_expr = """
+(function(){
+  var db={entries:[{code:'MATH1001',name:'高等数学A',category:'数理类'},{code:'',name:'中国古代文学',category:'人文类'}]};
+  return [
+    CPA.courseDb.matchCategory({code:'MATH1001',name:'高数(甲)'}, db),
+    CPA.courseDb.matchCategory({code:'',name:'中国古代文学'}, db),
+    CPA.courseDb.matchCategory({code:'XX9999',name:'未知课'}, db),
+    CPA.courseDb.matchCategory({code:'MATH1001'}, {entries:[]})
+  ].join('|');
+})()
+"""
+    t('db matchCategory: code first, name fallback', match_expr, None, '数理类|人文类||')
+
+    # 课程编号（纯数字序号，对应抓取课程的 serial）也能匹配，且优先于名称
+    num_match_expr = """
+(function(){
+  var db={entries:[{code:'',num:'0003',name:'大学生礼仪素养提升',category:'公能类'}]};
+  return [
+    CPA.courseDb.matchCategory({serial:'0003',name:'礼仪'}, db),
+    CPA.courseDb.matchCategory({serial:'0042',name:'其他'}, db),
+    CPA.courseDb.matchCategory({code:'MATH1001',serial:'0003',name:'x'}, db)
+  ].join('|');
+})()
+"""
+    t('db matchCategory: by course number (serial)', num_match_expr, None, '公能类||公能类')
+
+    attach_expr = """
+(function(){
+  var db={entries:[{code:'MATH1001',name:'',category:'数理类'},{code:'',name:'大学英语',category:'人文类'}]};
+  var courses=[{id:'c1',code:'MATH1001',name:'高等数学A'},{id:'c2',code:'',name:'大学英语'},{id:'c3',code:'ZZ1',name:'其他'}];
+  var m=CPA.courseDb.attachCategories(courses, db);
+  return [m['c1'],m['c2'],m['c3']===undefined].join(',');
+})()
+"""
+    t('db attachCategories batch by course id', attach_expr, None, '数理类,人文类,true')
+
+    coll_expr = """
+(function(){
+  var r=CPA.courseDb.collectDbCategories({entries:[{category:'A'},{category:'B'},{category:'A'},{category:''},{category:'A'}]});
+  return [r.length, r[0].category, r[0].count, r[1].category, r[1].count].join(',');
+})()
+"""
+    t('db collectDbCategories counts + sorted desc', coll_expr, None, '2,A,3,B,1')
+
+    # ---- PDF 文字 → 条目（「通识选修分六类」这种分段目录） ----
+    # 南开「通识选修课选课指南」式排版：纯数字课程代码 + “1. 模块名” 标题 + 长课程名换行
+    pdf_sample = ('五、2026-2027 学年第一学期通识选修课程列表\n'
+                  '（一）开课课程列表\n'
+                  '1. 公能素质和服务中国\n'
+                  '课程序号 课程名称 授课教师 开课院系 校区 备注\n'
+                  '0003 大学生礼仪素养提升 刘杉 教务处 八里台校区\n'
+                  '0004 大学生礼仪素养提升 刘杉 教务处 津南校区\n'
+                  '0005 大学生职业发展与就业指导 晏京 教务处 津南校区\n'
+                  '2. 艺术审美与文化思辨\n'
+                  '0001 泥人张百年技艺传承与经营实践 张宇 教务处 八里台校区\n')
+    t('db parsePdfText: numbered modules + pure-numeric codes',
+      "(function(){var e=CPA.courseDb.parsePdfText(%r); return [e.length,e[0].num,e[0].category,e[2].num,e[3].category].join('|');})()" % pdf_sample,
+      None, '4|0003|公能素质和服务中国|0005|艺术审美与文化思辨')
+
+    # 长课程名被换行打散 → 合并到同一行；院系尾缀（教务处）被切掉
+    pdf_wrap = ('1. 科学精神与健康生活\n'
+                '0011 热点生物学 王颖 教务处 津南校区\n'
+                '0014 信息素养与信息资源检索 宋灵超\n'
+                ' 教务处 津南校区\n')
+    t('db parsePdfText: wrapped course row is merged, dept stripped',
+      "(function(){var e=CPA.courseDb.parsePdfText(%r); return [e.length,e[0].name,e[1].name].join('|');})()" % pdf_wrap,
+      None, '2|热点生物学|信息素养与信息资源检索')
+
+    # 正文里的「1928 年,《南开大学发展方案》…」不是课程代码（年份防护）
+    pdf_year = ('三、重点课程简介\n'
+                '1928 年,《南开大学发展方案》提出……\n'
+                '1. 公能素质和服务中国\n'
+                '0003 大学生礼仪素养提升 刘杉 教务处 八里台校区\n')
+    t('db parsePdfText: year-like line is not a course code',
+      "(function(){var e=CPA.courseDb.parsePdfText(%r); return e.map(function(x){return x.num;}).join(',');})()" % pdf_year,
+      None, '0003')
+
+    # 同一代码在主列表与重点课程列表重复出现 → 去重，保留首次（主列表分类）
+    pdf_dup = ('1. 公能素质和服务中国\n'
+               '0435 服务学习：心理健康与服务 王崇颖 社会学院 津南校区\n'
+               '（二）重点课程列表\n'
+               '1.服务学习课程列表\n'
+               '0435 服务学习：心理健康与服务 王崇颖 社会学院 津南校区\n')
+    t('db parsePdfText: duplicate code deduped, first category kept',
+      "(function(){var e=CPA.courseDb.parsePdfText(%r); return [e.length,e[0].num,e[0].category].join('|');})()" % pdf_dup,
+      None, '1|0435|公能素质和服务中国')
+
+    # 字段块式（labeled）：按空白行分块，块内「标签：值」
+    pdf_labeled = ('课程编号：0003\n课程代码：MATH1001\n课程名称：大学生礼仪素养提升\n课程类别：公能类\n\n'
+                   '课程编号：0004\n课程名称：大学生职业指导\n分类：就业类\n')
+    t('db parsePdfText labeled mode: block with labels',
+      "(function(){var e=CPA.courseDb.parsePdfText(%r,'labeled'); return [e.length,e[0].num,e[0].code,e[0].name,e[0].category,e[1].num,e[1].category].join('|');})()" % pdf_labeled,
+      None, '2|0003|MATH1001|大学生礼仪素养提升|公能类|0004|就业类')
+
+    t('db parsePdfText drops entries before any category heading',
+      "CPA.courseDb.parsePdfText(%r).length" % 'MATH1001 高等数学A\nPHYS1002 大学物理', None, 0)
+
+    # ---- 按分类库分类筛选抓取课程（可选功能，与网页原有「课程类型」互不覆盖） ----
+    dbfilter_expr = """
+(function(){
+  var list=[{name:'A',category:'通识选修课',dbCategory:'数理类'},
+            {name:'B',category:'通识选修课',dbCategory:'人文类'},
+            {name:'C',category:'通识选修课'}];
+  var f=CPA.schedule.emptyFilter(); f.dbCategories=['数理类'];
+  var e=CPA.schedule.emptyFilter();
+  return [
+    CPA.schedule.matchFilter(list[0],f),
+    CPA.schedule.matchFilter(list[1],f),
+    CPA.schedule.matchFilter(list[2],f),
+    CPA.schedule.matchFilter(list[2],e),
+    CPA.schedule.isFilterActive(f),
+    CPA.schedule.isFilterActive(e)
+  ].join(',');
+})()
+"""
+    t('filter by db category (optional, independent of 课程类型)', dbfilter_expr,
+      None, 'true,false,false,true,true,false')
+
+    # ---- 多份命名分类库：默认形状 / 旧格式迁移 / 隔离 / 删除 / 清空 / 改名 ----
+    # dukpy 跨 evaljs 会 flush microtask，故 setup / call / verify 分次求值。
+    t('courseDb store: default shape call',
+      "delete __cpa_store['cpa_courseDb']; CPA.store.getCourseDb().then(function(s){__cpa_store.__db0=s.databases.length+','+s.activeId+','+s.databases[0].entries.length;}); true", None, True)
+    t('courseDb store: default shape result', "__cpa_store.__db0", None, '1,db_default,0')
+
+    t('courseDb store: legacy single-object setup',
+      "__cpa_store['cpa_courseDb']={entries:[{code:'M1',name:'N1',category:'C1'}],source:'x.pdf'}; true", None, True)
+    t('courseDb store: legacy migrate call',
+      "CPA.store.getCourseDb().then(function(s){__cpa_store.__dbm=s.databases.length+','+s.activeId+','+s.databases[0].entries.length+','+s.databases[0].source;}); true", None, True)
+    t('courseDb store: legacy migrate result', "__cpa_store.__dbm", None, '1,db_default,1,x.pdf')
+
+    t('courseDb store: multi-db setup', "delete __cpa_store['cpa_courseDb']; true", None, True)
+    t('courseDb store: create/save/switch call',
+      "CPA.store.saveDbEntries('db_default',[{code:'A1',name:'a',category:'CA'}],'a.xlsx')"
+      ".then(function(){return CPA.store.createDb('六类目录');})"
+      ".then(function(id){return CPA.store.saveDbEntries(id,[{code:'B1',name:'b',category:'CB'},{code:'B2',name:'b2',category:'CB'}],'b.pdf')"
+      ".then(function(){return CPA.store.switchDb(id);});})"
+      ".then(function(){return CPA.store.getActiveDb();})"
+      ".then(function(db){__cpa_store.__db2=db.name+','+db.entries.length+','+db.source;}); true", None, True)
+    t('courseDb store: active db is the newly created one', "__cpa_store.__db2", None, '六类目录,2,b.pdf')
+    t('courseDb store: isolation call',
+      "CPA.store.getCourseDb().then(function(s){__cpa_store.__db3=s.databases.length+','+s.databases[0].entries.length;}); true", None, True)
+    t('courseDb store: other db untouched', "__cpa_store.__db3", None, '2,1')
+
+    t('courseDb store: delete active call',
+      "CPA.store.getCourseDb().then(function(s){return CPA.store.deleteDb(s.activeId);}).then(function(){return CPA.store.getCourseDb();}).then(function(s){__cpa_store.__db4=s.databases.length+','+s.activeId;}); true", None, True)
+    t('courseDb store: delete active falls back', "__cpa_store.__db4", None, '1,db_default')
+
+    t('courseDb store: cannot delete last call',
+      "CPA.store.deleteDb('db_default').then(function(){__cpa_store.__db5='deleted';}).catch(function(){return CPA.store.getCourseDb();}).then(function(s){ if(s&&s.databases) __cpa_store.__db5=(s.databases.length===1)?'kept1':'bug'; }); true", None, True)
+    t('courseDb store: last db kept', "__cpa_store.__db5", None, 'kept1')
+
+    t('courseDb store: clearActiveDb call',
+      "CPA.store.saveDbEntries('db_default',[{code:'A1',name:'a',category:'CA'}],'a.xlsx').then(function(){return CPA.store.clearActiveDb();}).then(function(){return CPA.store.getActiveDb();}).then(function(db){__cpa_store.__db6=db.entries.length;}); true", None, True)
+    t('courseDb store: cleared', "__cpa_store.__db6", None, 0)
+
+    t('courseDb store: rename call',
+      "CPA.store.renameDb('db_default','我的六类').then(function(){return CPA.store.getActiveDb();}).then(function(db){__cpa_store.__db7=db.name;}); true", None, True)
+    t('courseDb store: renamed', "__cpa_store.__db7", None, '我的六类')
+
+    t('export/import roundtrip keeps courseDb call',
+      "CPA.store.saveDbEntries('db_default',[{code:'A1',name:'a',category:'CA'}],'a.xlsx')"
+      ".then(function(){return CPA.store.exportAll();})"
+      ".then(function(d){ __cpa_store.__exp=(d.courseDb&&d.courseDb.databases)?d.courseDb.databases[0].entries.length:-1; return CPA.store.importAll(d); })"
+      ".then(function(){return CPA.store.getActiveDb();})"
+      ".then(function(db){__cpa_store.__imp=db.entries.length;}); true", None, True)
+    t('exportAll includes courseDb', "__cpa_store.__exp", None, 1)
+    t('importAll restores courseDb', "__cpa_store.__imp", None, 1)
+
     passed = 0
     failed = 0
     for name, expr, key, want in tests:
@@ -377,6 +631,14 @@ def main():
         print('Syntax errors found, aborting runtime tests.')
         return 1
 
+    print('\n=== Resource check ===')
+    res_problems = check_resources()
+    if res_problems:
+        for p in res_problems:
+            print('  ✗', p)
+    else:
+        print('  ✓ 依赖文件、页面引用、版本号均正常')
+
     print('\n=== Loading libs into Duktape ===')
     code = load_libs()
     ctx = dukpy.JSInterpreter()
@@ -385,8 +647,9 @@ def main():
 
     print('\n=== Logic tests ===')
     passed, failed = run_logic_tests(ctx)
-    print('\nResult:', passed, 'passed,', failed, 'failed')
-    return 1 if failed else 0
+    print('\nResult:', passed, 'passed,', failed, 'failed', end='')
+    print(',', len(res_problems), 'resource problems' if res_problems else 'resource problems')
+    return 1 if (failed or res_problems) else 0
 
 
 if __name__ == '__main__':
