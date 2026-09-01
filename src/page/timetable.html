@@ -19,6 +19,15 @@
   <main>
     <!-- ============ 我的课表 ============ -->
     <section class="tab on" id="tab-my">
+      <div class="card sch-switch">
+        <h3>当前课表 <span class="sub">可新建多份课表并切换；选中的一份用于冲突检测</span></h3>
+        <div class="form-row sch-row">
+          <select id="schSelect" class="sch-select"></select>
+          <button class="g sm" id="schNew" type="button">＋ 新建</button>
+          <button class="g sm" id="schRename" type="button">重命名</button>
+          <button class="d sm" id="schDelete" type="button">删除</button>
+        </div>
+      </div>
       <div class="card">
         <h3>导入我的课表 <span class="sub">选择最适合你的方式；导入后才能做冲突检测</span></h3>
         <div class="imp-tabs">

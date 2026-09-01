@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "选课助手 · 课表冲突检测",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "description": "抓取选课网站的课程与上课时间，导入自己的课表，自动检测时间冲突，辅助选课决策。",
   "minimum_chrome_version": "96",
   "permissions": [

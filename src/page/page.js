@@ -13,6 +13,8 @@
   var state = {
     settings: null,
     my: [],
+    schedules: [],
+    activeId: '',
     scraped: [],
     cart: [],
     levelFilter: 'all',
@@ -86,17 +88,35 @@
   }
 
   function loadAll() {
-    return Promise.all([Store.getMySchedule(), Store.getScraped(), Store.getCart()])
+    return Promise.all([Store.getSchedules(), Store.getScraped(), Store.getCart()])
       .then(function (r) {
-        state.my = r[0] || [];
+        var s = r[0];
+        state.schedules = s.schedules;
+        state.activeId = s.activeId;
+        state.my = activeSchCourses(s);
         state.scraped = r[1] || [];
         state.cart = r[2] || [];
         renderAll();
       });
   }
 
+  // 取当前激活课表的课程数组（state 刷新用）
+  function activeSchCourses(s) {
+    for (var i = 0; i < s.schedules.length; i++) {
+      if (s.schedules[i].id === s.activeId) return s.schedules[i].courses;
+    }
+    return s.schedules[0] ? s.schedules[0].courses : [];
+  }
+  function activeSchName() {
+    for (var i = 0; i < state.schedules.length; i++) {
+      if (state.schedules[i].id === state.activeId) return state.schedules[i].name;
+    }
+    return state.schedules[0] ? state.schedules[0].name : '我的课表';
+  }
+
   function renderAll() {
     renderCounts();
+    renderScheduleSwitch();
     renderMyList();
     renderMyGrid();
     renderFilterPanel();
@@ -132,6 +152,11 @@
         for (var p = 0; p < panes.length; p++) panes[p].classList.toggle('on', panes[p].id === 'imp-' + this.dataset.imp);
       });
     }
+
+    $('schSelect').addEventListener('change', function () { switchToSchedule(this.value); });
+    $('schNew').addEventListener('click', newSchedule);
+    $('schRename').addEventListener('click', renameSchedule);
+    $('schDelete').addEventListener('click', deleteSchedule);
 
     $('mAdd').addEventListener('click', addManual);
     $('pParse').addEventListener('click', parsePaste);
@@ -230,7 +255,7 @@
       $('mName').value = ''; $('mTeacher').value = ''; $('mLoc').value = '';
       $('mCode').value = ''; $('mSerial').value = '';
       $('mWeeks').value = ''; $('mClock').value = '';
-      toast('已保存 1 门到我的课表（共 ' + (res && res.total != null ? res.total : '?') + ' 门）');
+      toast('已保存 1 门到「' + activeSchName() + '」（共 ' + (res && res.total != null ? res.total : '?') + ' 门）');
       return loadAll();
     });
   }
@@ -281,7 +306,7 @@
     return Store.addMyCourses(list).then(function (res) {
       var added = (res && res.added != null) ? res.added : list.length;
       var total = (res && res.total != null) ? res.total : '?';
-      toast('已保存 ' + added + ' 门到我的课表（共 ' + total + ' 门）');
+      toast('已保存 ' + added + ' 门到「' + activeSchName() + '」（共 ' + total + ' 门）');
       return loadAll();
     });
   }
@@ -630,7 +655,7 @@
           renderPickList();
           var added = (res && res.added != null) ? res.added : list.length;
           var total = (res && res.total != null) ? res.total : '?';
-          toast('已保存 ' + added + ' 门到我的课表（共 ' + total + ' 门）');
+          toast('已保存 ' + added + ' 门到「' + activeSchName() + '」（共 ' + total + ' 门）');
           return loadAll();
         }).then(function () { alert('已导入 ' + list.length + ' 门课程'); });
       });
@@ -710,6 +735,43 @@
         alert('已导入 ' + picked.length + ' 门课程到「我的课表」。');
       });
     });
+  }
+
+  /* ================= 多份课表切换 ================= */
+  function renderScheduleSwitch() {
+    var sel = $('schSelect');
+    if (!sel) return;
+    sel.innerHTML = state.schedules.map(function (s) {
+      return '<option value="' + esc(s.id) + '"' + (s.id === state.activeId ? ' selected' : '') + '>' + esc(s.name) + '</option>';
+    }).join('');
+    // 仅剩一份时禁用「删除」
+    var del = $('schDelete');
+    if (del) del.disabled = state.schedules.length <= 1;
+  }
+
+  function switchToSchedule(id) {
+    Store.switchSchedule(id).then(loadAll);
+  }
+  function newSchedule() {
+    var name = window.prompt('给新的一份课表起个名字（如「2026春」或「方案B」）：', '课表' + (state.schedules.length + 1));
+    if (name === null) return;
+    Store.createSchedule(name.trim() || ('课表' + (state.schedules.length + 1))).then(function (res) {
+      return Store.switchSchedule(res.id);
+    }).then(loadAll);
+  }
+  function renameSchedule() {
+    var cur = activeSchName();
+    var name = window.prompt('重命名当前课表：', cur);
+    if (name === null) return;
+    Store.renameSchedule(state.activeId, name.trim() || cur).then(loadAll);
+  }
+  function deleteSchedule() {
+    if (state.schedules.length <= 1) { toast('至少保留一份课表'); return; }
+    confirmModal('删除课表', '将删除「' + activeSchName() + '」这一份及其全部 ' + state.my.length + ' 门课程，其它课表不受影响。此操作不可撤销，确定继续吗？')
+      .then(function (ok) {
+        if (!ok) return;
+        Store.deleteSchedule(state.activeId).then(loadAll).catch(function (e) { toast(e.message || '删除失败'); });
+      });
   }
 
   /* ================= 我的课表 ================= */
@@ -1276,8 +1338,8 @@
     });
 
     $('btnClearMy').addEventListener('click', function () {
-      if (!state.my.length) { toast('当前「我的课表」为空'); return; }
-      confirmModal('清空我的课表', '将删除「我的课表」中已保存的全部 ' + state.my.length + ' 门课程，此操作不可撤销。确定继续吗？')
+      if (!state.my.length) { toast('「' + activeSchName() + '」为空'); return; }
+      confirmModal('清空课表', '将删除「' + activeSchName() + '」中已保存的全部 ' + state.my.length + ' 门课程，其它课表不受影响。此操作不可撤销。确定继续吗？')
         .then(function (ok) { if (ok) Store.clearMySchedule().then(loadAll); });
     });
     $('btnClearMap').addEventListener('click', function () {
