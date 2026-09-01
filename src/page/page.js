@@ -178,6 +178,7 @@
 
     bindExcel();
     bindImage();
+    bindPdfImport();
     bindFilter();
 
     var chips = document.querySelectorAll('.chip[data-f]');
@@ -697,6 +698,57 @@
     }).catch(function (e) {
       $('imgMsg').textContent = 'OCR 失败：' + (e && e.message ? e.message : e);
     });
+  }
+
+  /* ================= PDF 导入（课程表） ================= */
+  function bindPdfImport() {
+    $('pdfParseMy').addEventListener('click', parseMyPdf);
+    $('pdfParseTextMy').addEventListener('click', parseMyPdfText);
+  }
+
+  function parseMyPdf() {
+    var f = $('pdfFileMy').files && $('pdfFileMy').files[0];
+    if (!f) { alert('请选择 PDF 文件'); return; }
+    var mode = $('pdfModeMy').value || 'auto';
+    $('pdfMsgMy').textContent = '处理中…';
+    doMyPdf(f, mode).then(function (text) {
+      $('pdfTextMy').value = text || '';
+      var n = (text || '').replace(/\s+/g, '').length;
+      $('pdfMsgMy').textContent = '已获取文字（' + n + ' 字）。可在上方修改后点「解析文字为课程」，或先核对。';
+    }).catch(function (e) {
+      $('pdfMsgMy').textContent = '失败：' + (e && e.message ? e.message : e);
+    });
+  }
+
+  function doMyPdf(file, mode) {
+    if (mode === 'ocr') {
+      if (!state.settings.ocr || (state.settings.ocr.provider !== 'local' && state.settings.ocr.provider !== 'cloud')) {
+        return Promise.reject(new Error('请先在「设置 → 图片 OCR 识别」启用 OCR（本地 tesseract 或云端 API）'));
+      }
+      return CPA.courseDb.ocrPdf(file, state.settings.ocr, function (st) { $('pdfMsgMy').textContent = 'OCR：' + st; });
+    }
+    if (CPA.courseDb.PDF_READY()) {
+      return CPA.courseDb.pdfToText(file).catch(function (e) {
+        if (mode === 'text') throw e;
+        throw new Error('文本抽取失败（可能是扫描件）：' + (e && e.message ? e.message : e)
+          + '。请在「识别方式」选「扫描件（逐页 OCR）」并先在设置启用 OCR。');
+      });
+    }
+    return Promise.reject(new Error('PDF 解析库未加载（vendor/pdf.min.js 缺失），请用「粘贴文本导入」解析。'));
+  }
+
+  function parseMyPdfText() {
+    var text = $('pdfTextMy').value;
+    if (!text.trim()) { alert('没有可解析的文字，请先解析 PDF 或手动粘贴'); return; }
+    var parsed = T.parseBulkText(text, state.settings.periodTable);
+    if (!parsed.length) {
+      $('pdfPreviewMsgMy').textContent = '未能从文字中解析出课程（可能文字排版与课表格式不符）。请手动修改后重试，或改用「图片导入 → 对照网格录入」。';
+      $('pdfPreviewMy').style.display = 'none';
+      return;
+    }
+    var list = parsed.map(function (p) { return S.normalizeCourse(p, { source: 'pdf' }); });
+    $('pdfPreviewMsgMy').textContent = '解析到 ' + list.length + ' 门课程';
+    renderPreviewTable('pdfPreviewMy', list, doImportCourses, 'PDF 文字提取 / OCR 可能存在误差，导入前请核对时间与地点。');
   }
 
   /* ================= ICS 导入 ================= */

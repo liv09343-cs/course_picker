@@ -36,6 +36,7 @@
           <button data-imp="paste">粘贴文本导入</button>
           <button data-imp="excel">Excel / CSV 导入</button>
           <button data-imp="image">图片导入</button>
+          <button data-imp="pdf">PDF 导入</button>
           <button data-imp="ics">ICS 日历导入</button>
         </div>
 
@@ -159,6 +160,34 @@
           </div>
 
           <div class="preview" id="imgPreview" style="display:none"></div>
+        </div>
+
+        <!-- PDF 导入（课程表） -->
+        <div class="imp-pane" id="imp-pdf">
+          <p class="muted" style="margin-bottom:8px">
+            <b>文本型 PDF</b>：直接上传，插件用内置 pdf.js 抽取文字并解析课程。<br>
+            <b>扫描件 / 图片型 PDF</b>：需在「设置 → 图片 OCR 识别」启用 OCR（本地 tesseract 或云端 API），插件逐页渲染后识别。<br>
+            也可以直接把 PDF 里复制出的文字粘贴到下方文本框解析（最稳，不依赖任何库）。
+          </p>
+          <div class="form-row">
+            <div class="fld w2"><label>选择 PDF 文件</label><input type="file" id="pdfFileMy" accept=".pdf,application/pdf"></div>
+            <div class="fld w1"><label>识别方式</label>
+              <select id="pdfModeMy">
+                <option value="auto">自动（文本型直接抽，否则提示用 OCR）</option>
+                <option value="text">仅文本型（pdf.js 抽文字）</option>
+                <option value="ocr">扫描件（逐页 OCR）</option>
+              </select>
+            </div>
+            <div class="fld"><label>&nbsp;</label><button class="p" id="pdfParseMy">解析 PDF</button></div>
+          </div>
+          <p class="muted" id="pdfMsgMy" style="margin-top:8px"></p>
+          <label class="muted" style="display:block;margin-top:8px">抽取 / 识别的文字（可直接修改后解析）</label>
+          <textarea id="pdfTextMy" rows="5" placeholder="PDF 抽取或 OCR 出的文字会显示在这里，插件会尝试解析成课程"></textarea>
+          <div class="form-row" style="margin-top:8px">
+            <button class="p" id="pdfParseTextMy">解析文字为课程</button>
+            <span class="muted" id="pdfPreviewMsgMy"></span>
+          </div>
+          <div class="preview" id="pdfPreviewMy" style="display:none"></div>
         </div>
 
         <!-- ICS 导入 -->
