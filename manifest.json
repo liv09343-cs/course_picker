@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "选课助手 · 课表冲突检测",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "抓取选课网站的课程与上课时间，导入自己的课表并自动检测冲突；支持手动导入课程分类库（Excel/CSV/PDF/手动），按分类（如通识选修的六类）匹配并筛选抓取课程。",
   "minimum_chrome_version": "96",
   "permissions": [
