@@ -287,6 +287,45 @@ END:VCALENDAR"""
     t('jwxt hostHint unknown', "CPA.jwxt.hostHint('other.edu.cn')", None, None)
     t('jwxt WEEKDAY count', "CPA.jwxt.WEEKDAY.length", None, 7)
 
+    # ---- 新增：南开 eamis 样例课程块解析（基于 2026-09-02 截图） ----
+    nku_block = ['中国近现代史纲要', '(0274)', '（王亚杉）', '(1-17,津南公教楼C区401)']
+    t('jwxt parseCourseBlock nankai four lines',
+      "JSON.stringify(CPA.jwxt.parseCourseBlock(%r))" % nku_block, None,
+      '{"name":"中国近现代史纲要","code":"0274","teacher":"王亚杉","location":"津南公教楼C区401","weeks":"1-17周"}')
+
+    nku_inline = ['数据结构(2988)（刘明铭）', '(1-17,津南公教楼C区219)']
+    t('jwxt parseCourseBlock inline name+code+teacher',
+      "JSON.stringify(CPA.jwxt.parseCourseBlock(%r))" % nku_inline, None,
+      '{"name":"数据结构","code":"2988","teacher":"刘明铭","location":"津南公教楼C区219","weeks":"1-17周"}')
+
+    nku_simple = ['游泳初级(2594)', '（孟宪禹）', '(1-16,津南体育馆游泳馆)']
+    t('jwxt parseCourseBlock simple code teacher',
+      "JSON.stringify(CPA.jwxt.parseCourseBlock(%r))" % nku_simple, None,
+      '{"name":"游泳初级","code":"2594","teacher":"孟宪禹","location":"津南体育馆游泳馆","weeks":"1-16周"}')
+
+    nku_3period = ['计算机网络(2987)', '（于婷）', '(9-16,津南实验楼A区315组2)']
+    t('jwxt parseCourseBlock span 3 periods (Sun 11-13)',
+      "CPA.jwxt.formatCourseLine(Object.assign(CPA.jwxt.parseCourseBlock(%r),{day:7,start:11,end:13}))" % nku_3period,
+      None, '计算机网络 于婷 周日第11-13节 津南实验楼A区315组2 9-16周')
+
+    nku_only_loc = ['形势与政策', '（张教授）', '津南公教楼B区214']
+    t('jwxt parseCourseBlock only location no weeks',
+      "JSON.stringify(CPA.jwxt.parseCourseBlock(%r))" % nku_only_loc, None,
+      '{"name":"形势与政策","code":"","teacher":"张教授","location":"津南公教楼B区214","weeks":""}')
+
+    nku_only_weeks = ['讲座', '（李教授）', '3-8周']
+    t('jwxt parseCourseBlock only weeks no location',
+      "JSON.stringify(CPA.jwxt.parseCourseBlock(%r))" % nku_only_weeks, None,
+      '{"name":"讲座","code":"","teacher":"李教授","location":"","weeks":"3-8周"}')
+
+    t('jwxt splitCellText splits double-newline blocks',
+      "JSON.stringify(CPA.jwxt.splitCellText('A\\nB\\n\\nC\\nD'))", None,
+      '[["A","B"],["C","D"]]')
+
+    t('jwxt splitCellText normalizes spaces',
+      "JSON.stringify(CPA.jwxt.splitCellText('  A  B\\nC  '))", None,
+      '[["A B","C"]]')
+
     # ---- 新增：多份选课单（可切换、隔离、旧数据迁移、不可删最后一份） ----
     # dukpy 跨 evaljs 会 flush microtask，故 setup / call / verify 分次求值。
     t('multi-cart migrate: flat array -> 1 cart',
