@@ -9,9 +9,11 @@
     'src/lib/time-parser.js',
     'src/lib/schedule.js',
     'src/lib/store.js',
+    'src/lib/jwxt.js',
     'src/content/detector.js',
     'src/content/panel.js',
-    'src/content/injected.js'
+    'src/content/injected.js',
+    'src/content/extract-jwxt.js'
   ];
 
   var tabId = null;
@@ -134,6 +136,30 @@
     $('btnOpen').addEventListener('click', function () {
       chrome.tabs.create({ url: chrome.runtime.getURL('src/page/timetable.html') });
       window.close();
+    });
+
+    $('btnJwxt').addEventListener('click', function () {
+      if (!isInjectable(tabUrl)) {
+        setTip('请先打开教务系统的课表页面（http/https）。', 'err');
+        return;
+      }
+      setTip('正在从当前页提取课表…');
+      ensureInjected().then(function () {
+        return new Promise(function (resolve) {
+          chrome.tabs.sendMessage(tabId, { type: 'CPA_EXTRACT_SCHEDULE' }, function (res) {
+            resolve(res || { text: '', tableFound: false });
+          });
+        });
+      }).then(function (res) {
+        if (res && res.tableFound && res.text) {
+          return Store.setPendingJwxt({ text: res.text, host: res.host, method: res.method, at: Date.now() })
+            .then(function () {
+              chrome.tabs.create({ url: chrome.runtime.getURL('src/page/timetable.html') + '?tab=my&imp=paste' });
+              window.close();
+            });
+        }
+        setTip('没能在当前页找到课表表格。请确认你停留在「课表查询 / 个人课表」页面，且页面已完整加载。', 'err');
+      }).catch(function () { /* 错误提示已在 ensureInjected 内给出 */ });
     });
 
     $('btnClearMapping').addEventListener('click', function () {

@@ -12,6 +12,7 @@
     mySchedule: 'cpa_mySchedule',
     scraped: 'cpa_scraped',
     cart: 'cpa_cart',
+    pendingJwxt: 'cpa_pendingJwxt',
     settings: 'cpa_settings',
     mappings: 'cpa_mappings',
     courseDb: 'cpa_courseDb'
@@ -223,22 +224,105 @@
     });
   };
 
-  /* ---------- 选课单 ---------- */
-  Store.getCart = function () { return read(KEYS.cart, []); };
-  Store.setCart = function (list) { return write(KEYS.cart, list || []); };
+  /* ---------- 选课单（多份可切换，与 mySchedule 同构） ----------
+   * 存储结构：{ activeId, carts: [ { id, name, courses: [...] } ] }
+   * 兼容 v1：若读到的仍是扁平数组（旧数据），自动迁移为单份「选课单」。
+   */
+  function defaultCarts() {
+    return { activeId: 'cart_default', carts: [{ id: 'cart_default', name: '选课单', courses: [] }] };
+  }
+  function findCart(c, id) {
+    for (var i = 0; i < c.carts.length; i++) if (c.carts[i].id === id) return c.carts[i];
+    return null;
+  }
+  function activeCart(c) { return findCart(c, c.activeId) || c.carts[0]; }
+  function activeCartCourses(c) {
+    var a = activeCart(c);
+    return a ? (a.courses || []) : [];
+  }
+
+  Store.getCarts = function () {
+    return read(KEYS.cart, null).then(function (v) {
+      if (!v) return defaultCarts();
+      if (Array.isArray(v)) {
+        // v1 迁移：旧扁平数组 → 单份选课单
+        return { activeId: 'cart_default', carts: [{ id: 'cart_default', name: '选课单', courses: v }] };
+      }
+      return v;
+    });
+  };
+  Store.setCarts = function (obj) { return write(KEYS.cart, obj); };
+
+  // 兼容旧调用：返回当前激活选课单的课程数组（供 popup 统计、inCart 判断等）
+  Store.getCart = function () {
+    return Store.getCarts().then(function (c) { return activeCartCourses(c); });
+  };
+  Store.setCart = function (list) {
+    return Store.getCarts().then(function (c) { activeCart(c).courses = list || []; return Store.setCarts(c); });
+  };
+
+  Store.getActiveCart = function () {
+    return Store.getCarts().then(function (c) { var a = activeCart(c); return { id: a.id, name: a.name }; });
+  };
+
   Store.addToCart = function (course) {
-    return Store.getCart().then(function (list) {
-      var exists = list.some(function (c) { return c.id === course.id; });
-      if (!exists) list.push(course);
-      return Store.setCart(list).then(function () { return list; });
+    return Store.getCarts().then(function (c) {
+      var act = activeCart(c);
+      if (!act.courses) act.courses = [];
+      var exists = act.courses.some(function (x) { return x.id === course.id; });
+      if (!exists) act.courses.push(course);
+      return Store.setCarts(c).then(function () { return act.courses; });
     });
   };
   Store.removeFromCart = function (id) {
-    return Store.getCart().then(function (list) {
-      return Store.setCart(list.filter(function (c) { return c.id !== id; })).then(function () { return list; });
+    return Store.getCarts().then(function (c) {
+      var act = activeCart(c);
+      if (!act.courses) act.courses = [];
+      act.courses = act.courses.filter(function (x) { return x.id !== id; });
+      return Store.setCarts(c).then(function () { return act.courses; });
     });
   };
-  Store.clearCart = function () { return write(KEYS.cart, []); };
+  Store.clearCart = function () {
+    return Store.getCarts().then(function (c) { activeCart(c).courses = []; return Store.setCarts(c); });
+  };
+
+  /* 多份管理 */
+  Store.createCart = function (name) {
+    return Store.getCarts().then(function (c) {
+      var id = 'cart_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      c.carts.push({ id: id, name: name || ('选课单' + (c.carts.length + 1)), courses: [] });
+      return Store.setCarts(c).then(function () { return { id: id, carts: c.carts }; });
+    });
+  };
+  Store.renameCart = function (id, name) {
+    return Store.getCarts().then(function (c) {
+      var x = findCart(c, id);
+      if (x && name) x.name = name;
+      return Store.setCarts(c);
+    });
+  };
+  Store.deleteCart = function (id) {
+    return Store.getCarts().then(function (c) {
+      if (c.carts.length <= 1) return Promise.reject(new Error('至少保留一份选课单'));
+      c.carts = c.carts.filter(function (x) { return x.id !== id; });
+      if (c.activeId === id) c.activeId = c.carts[0].id;
+      return Store.setCarts(c);
+    });
+  };
+  Store.switchCart = function (id) {
+    return Store.getCarts().then(function (c) {
+      if (findCart(c, id)) c.activeId = id;
+      return Store.setCarts(c);
+    });
+  };
+  Store.getActiveCartMeta = function () {
+    return Store.getCarts().then(function (c) { var a = activeCart(c); return { id: a.id, name: a.name }; });
+  };
+
+  /* ---------- 教务系统抓取暂存（popup → page 传递） ---------- */
+  Store.getPendingJwxt = function () { return read(KEYS.pendingJwxt, null); };
+  Store.setPendingJwxt = function (v) { return write(KEYS.pendingJwxt, v); };
+  Store.clearPendingJwxt = function () { return write(KEYS.pendingJwxt, null); };
 
   /* ---------- 列映射规则 ---------- */
   Store.getMappings = function () { return read(KEYS.mappings, {}); };
@@ -340,7 +424,7 @@
     return Promise.all([
       Store.getSchedules(),
       Store.getScraped(),
-      Store.getCart(),
+      Store.getCarts(),
       Store.getSettings(),
       Store.getMappings(),
       Store.getCourseDb()

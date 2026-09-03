@@ -19,10 +19,12 @@ LIB_FILES = [
     'src/lib/ocr.js',
     'src/lib/courseDb.js',
     'src/content/detector.js',
+    'src/lib/jwxt.js',
 ]
 ALL_FILES = LIB_FILES + [
     'src/content/panel.js',
     'src/content/injected.js',
+    'src/content/extract-jwxt.js',
     'src/background/sw.js',
     'src/popup/popup.js',
     'src/page/page.js',
@@ -44,7 +46,8 @@ def check_resources():
     """静态检查：依赖文件是否齐全、页面是否引用、版本号是否已升级（防止打包漏文件）"""
     problems = []
     for p in ['vendor/xlsx.full.min.js', 'vendor/pdf.min.js', 'vendor/pdf.worker.min.js',
-              'src/lib/courseDb.js', 'src/page/timetable.html']:
+              'src/lib/courseDb.js', 'src/lib/jwxt.js', 'src/content/extract-jwxt.js',
+              'src/page/timetable.html']:
         full = os.path.join(ROOT, p)
         if not os.path.exists(full):
             problems.append('缺少文件: ' + p)
@@ -59,7 +62,9 @@ def check_resources():
                            ('pdf.min.js', 'pdf.js'),
                            ('id="tab-courseDb"', '分类库面板'),
                            ('id="fDbCats"', '分类筛选组'),
-                           ('data-tab="courseDb"', '分类库入口按钮')]:
+                           ('data-tab="courseDb"', '分类库入口按钮'),
+                           ('id="cartSelect"', '选课单切换下拉'),
+                           ('id="cartNew"', '选课单新建按钮')]:
             if frag not in html:
                 problems.append('timetable.html 缺少%s引用: %s' % (desc, frag))
 
@@ -266,6 +271,49 @@ END:VCALENDAR"""
       "delete __cpa_store['cpa_mySchedule']; CPA.store.deleteSchedule('sch_default').then(function(){__cpa_store.__last='deleted';}).catch(function(){return CPA.store.getSchedules();}).then(function(s){__cpa_store.__last=(s.schedules.length===1)?'kept1':'bug';}); true", None, True)
     t('multi-schedule last-delete kept',
       "__cpa_store.__last", None, 'kept1')
+
+    # ---- 新增：教务系统课表提取纯函数（jwxt.js，不依赖 DOM） ----
+    t('jwxt dayIndex 周一', "CPA.jwxt.dayIndex('周一')", None, 1)
+    t('jwxt dayIndex 星期三', "CPA.jwxt.dayIndex('星期三')", None, 3)
+    t('jwxt dayIndex 周天', "CPA.jwxt.dayIndex('周天')", None, 7)
+    t('jwxt dayIndex 无星期', "CPA.jwxt.dayIndex('高数')", None, 0)
+    t('jwxt periodRange 第1-2节', "JSON.stringify(CPA.jwxt.periodRange('第1-2节'))", None, '{"start":1,"end":2}')
+    t('jwxt periodRange 单节', "JSON.stringify(CPA.jwxt.periodRange('3节'))", None, '{"start":3,"end":3}')
+    t('jwxt periodRange 无节次', "CPA.jwxt.periodRange('教三301')", None, None)
+    t('jwxt formatCourseLine full',
+      "CPA.jwxt.formatCourseLine({name:'高数',teacher:'张三',day:1,start:1,end:2,location:'教三301',weeks:'1-16周'})",
+      None, '高数 张三 周一第1-2节 教三301 1-16周')
+    t('jwxt hostHint nankai', "CPA.jwxt.hostHint('eamis.nankai.edu.cn').colOffset", None, 1)
+    t('jwxt hostHint unknown', "CPA.jwxt.hostHint('other.edu.cn')", None, None)
+    t('jwxt WEEKDAY count', "CPA.jwxt.WEEKDAY.length", None, 7)
+
+    # ---- 新增：多份选课单（可切换、隔离、旧数据迁移、不可删最后一份） ----
+    # dukpy 跨 evaljs 会 flush microtask，故 setup / call / verify 分次求值。
+    t('multi-cart migrate: flat array -> 1 cart',
+      "__cpa_store['cpa_cart']=[{id:'a',name:'A',sessions:[]},{id:'b',name:'B',sessions:[]}]; true", None, True)
+    t('multi-cart getCarts migrates',
+      "CPA.store.getCarts().then(function(s){ __cpa_store.__cmig={n:s.carts.length,a:s.activeId,c:s.carts[0].courses.length}; }); true", None, True)
+    t('multi-cart migration result',
+      "__cpa_store.__cmig.n + ',' + __cpa_store.__cmig.a + ',' + __cpa_store.__cmig.c", None, '1,cart_default,2')
+
+    t('multi-cart setup for isolation',
+      "delete __cpa_store['cpa_cart']; true", None, True)
+    t('multi-cart create/switch/isolation',
+      "CPA.store.addToCart({id:'a',name:'A',sessions:[]}).then(function(){return CPA.store.createCart('方案B');}).then(function(r){return CPA.store.switchCart(r.id);}).then(function(){return CPA.store.addToCart({id:'b',name:'B',sessions:[]});}).then(function(){return CPA.store.switchCart('cart_default');}).then(function(){return CPA.store.getCarts();}).then(function(s){__cpa_store.__ciso={def:(s.carts[0].courses||[]).length,total:s.carts.length};}); true", None, True)
+    t('multi-cart isolation result',
+      "__cpa_store.__ciso.def + ',' + __cpa_store.__ciso.total", None, '1,2')
+
+    t('multi-cart setup for delete',
+      "delete __cpa_store['cpa_cart']; true", None, True)
+    t('multi-cart delete keeps other + active switches',
+      "CPA.store.createCart('方案B').then(function(r){return CPA.store.addToCart({id:'a',name:'A',sessions:[]}).then(function(){return r.id;});}).then(function(bid){return CPA.store.switchCart(bid);}).then(function(){return CPA.store.addToCart({id:'b',name:'B',sessions:[]});}).then(function(){return CPA.store.switchCart('cart_default');}).then(function(){return CPA.store.deleteCart('cart_default');}).then(function(){return CPA.store.getCarts();}).then(function(s){__cpa_store.__cdel={n:s.carts.length,c:(s.carts[0].courses||[]).length,a:s.activeId};}); true", None, True)
+    t('multi-cart delete result',
+      "__cpa_store.__cdel.n + ',' + __cpa_store.__cdel.c + ',' + (__cpa_store.__cdel.a!=='cart_default')", None, '1,1,true')
+
+    t('multi-cart cannot delete last',
+      "delete __cpa_store['cpa_cart']; CPA.store.deleteCart('cart_default').then(function(){__cpa_store.__clast='deleted';}).catch(function(){return CPA.store.getCarts();}).then(function(s){__cpa_store.__clast=(s.carts.length===1)?'kept1':'bug';}); true", None, True)
+    t('multi-cart last-delete kept',
+      "__cpa_store.__clast", None, 'kept1')
 
     # ---- 新增：冲突对照视图 / 课表网格覆盖（每节课次都要有色块） ----
     grid_2p = """

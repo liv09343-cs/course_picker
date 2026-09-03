@@ -17,6 +17,8 @@
     activeId: '',
     scraped: [],
     cart: [],
+    carts: [],
+    cartId: '',
     levelFilter: 'all',
     search: '',
     hideConflict: false,
@@ -88,18 +90,24 @@
     }).then(function () {
       var m = /[?&]tab=([a-z]+)/.exec(location.search);
       switchTab(m ? m[1] : 'my');
+      var imp = /[?&]imp=([a-z]+)/.exec(location.search);
+      if (imp) switchImpTab(imp[1]);
+      consumePendingJwxt();
     });
   }
 
   function loadAll() {
-    return Promise.all([Store.getSchedules(), Store.getScraped(), Store.getCart(), Store.getCourseDb()])
+    return Promise.all([Store.getSchedules(), Store.getScraped(), Store.getCarts(), Store.getCourseDb()])
       .then(function (r) {
         var s = r[0];
         state.schedules = s.schedules;
         state.activeId = s.activeId;
         state.my = activeSchCourses(s);
         state.scraped = r[1] || [];
-        state.cart = r[2] || [];
+        var c = r[2];
+        state.carts = c.carts;
+        state.cartId = c.activeId;
+        state.cart = activeCartCourses(c);
         state.courseDb = r[3];
         renderAll();
       });
@@ -112,6 +120,13 @@
     }
     return s.schedules[0] ? s.schedules[0].courses : [];
   }
+  // 取当前激活选课单的课程数组（state 刷新用）
+  function activeCartCourses(s) {
+    for (var i = 0; i < s.carts.length; i++) {
+      if (s.carts[i].id === s.activeId) return s.carts[i].courses || [];
+    }
+    return s.carts[0] ? (s.carts[0].courses || []) : [];
+  }
   function activeSchName() {
     for (var i = 0; i < state.schedules.length; i++) {
       if (state.schedules[i].id === state.activeId) return state.schedules[i].name;
@@ -122,6 +137,7 @@
   function renderAll() {
     renderCounts();
     renderScheduleSwitch();
+    renderCartSwitch();
     renderMyList();
     renderMyGrid();
     renderFilterPanel();
@@ -149,6 +165,27 @@
     for (var j = 0; j < secs.length; j++) secs[j].classList.toggle('on', secs[j].id === 'tab-' + name);
   }
 
+  // 切换「我的课表」内的导入子面板（手动/粘贴/Excel/图片/PDF/ICS）
+  function switchImpTab(name) {
+    var btns = document.querySelectorAll('.imp-tabs button');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].dataset.imp === name);
+    var panes = document.querySelectorAll('.imp-pane');
+    for (var j = 0; j < panes.length; j++) panes[j].classList.toggle('on', panes[j].id === 'imp-' + name);
+  }
+
+  // 消费 popup 从教务系统抓来的课表：灌入粘贴框并自动解析预览
+  function consumePendingJwxt() {
+    Store.getPendingJwxt().then(function (p) {
+      if (!p || !p.text) return;
+      Store.clearPendingJwxt();
+      var ta = $('pText');
+      if (ta) ta.value = p.text;
+      switchImpTab('paste');
+      try { parsePaste(); } catch (e) { /* 忽略解析异常，用户可手动点解析 */ }
+      toast('已从教务系统抓取到课表，请核对后导入');
+    });
+  }
+
   /* ================= 事件绑定 ================= */
   function bind() {
     var tabs = document.querySelectorAll('.tabs button');
@@ -169,6 +206,11 @@
     $('schNew').addEventListener('click', newSchedule);
     $('schRename').addEventListener('click', renameSchedule);
     $('schDelete').addEventListener('click', deleteSchedule);
+
+    $('cartSelect').addEventListener('change', function () { switchToCart(this.value); });
+    $('cartNew').addEventListener('click', newCart);
+    $('cartRename').addEventListener('click', renameCart);
+    $('cartDelete').addEventListener('click', deleteCart);
 
     $('mAdd').addEventListener('click', addManual);
     $('pParse').addEventListener('click', parsePaste);
@@ -218,7 +260,9 @@
     });
 
     $('btnExportCart').addEventListener('click', function () {
-      util.downloadFile('my-cart.json', JSON.stringify(state.cart, null, 2));
+      var nm = '';
+      for (var i = 0; i < state.carts.length; i++) if (state.carts[i].id === state.cartId) nm = state.carts[i].name;
+      util.downloadFile((nm || '选课单') + '.json', JSON.stringify(state.cart, null, 2));
     });
     $('btnCopyCart').addEventListener('click', copyCartText);
     $('btnClearCart').addEventListener('click', function () {
@@ -484,10 +528,7 @@
     });
     $('ocrToPaste').addEventListener('click', function () {
       $('pText').value = $('ocrText').value;
-      var btns = document.querySelectorAll('.imp-tabs button');
-      for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].dataset.imp === 'paste');
-      var panes = document.querySelectorAll('.imp-pane');
-      for (var j = 0; j < panes.length; j++) panes[j].classList.toggle('on', panes[j].id === 'imp-paste');
+      switchImpTab('paste');
     });
 
     // 查看器缩放 / 拖动
@@ -840,6 +881,44 @@
       .then(function (ok) {
         if (!ok) return;
         Store.deleteSchedule(state.activeId).then(loadAll).catch(function (e) { toast(e.message || '删除失败'); });
+      });
+  }
+
+  /* ================= 多选课单切换 ================= */
+  function renderCartSwitch() {
+    var sel = $('cartSelect');
+    if (!sel) return;
+    sel.innerHTML = state.carts.map(function (c) {
+      return '<option value="' + esc(c.id) + '"' + (c.id === state.cartId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+    }).join('');
+    var del = $('cartDelete');
+    if (del) del.disabled = state.carts.length <= 1;
+  }
+  function switchToCart(id) {
+    Store.switchCart(id).then(loadAll);
+  }
+  function newCart() {
+    var name = window.prompt('给新的一份选课单起个名字（如「保底方案」「冲刺方案」）：', '选课单' + (state.carts.length + 1));
+    if (name === null) return;
+    Store.createCart(name.trim() || ('选课单' + (state.carts.length + 1))).then(function (res) {
+      return Store.switchCart(res.id);
+    }).then(loadAll);
+  }
+  function renameCart() {
+    var cur = '';
+    for (var i = 0; i < state.carts.length; i++) if (state.carts[i].id === state.cartId) cur = state.carts[i].name;
+    var name = window.prompt('重命名当前选课单：', cur);
+    if (name === null) return;
+    Store.renameCart(state.cartId, name.trim() || cur).then(loadAll);
+  }
+  function deleteCart() {
+    if (state.carts.length <= 1) { toast('至少保留一份选课单'); return; }
+    var cur = '';
+    for (var i = 0; i < state.carts.length; i++) if (state.carts[i].id === state.cartId) cur = state.carts[i].name;
+    confirmModal('删除选课单', '将删除「' + cur + '」及其全部 ' + state.cart.length + ' 门课程，其它选课单不受影响。此操作不可撤销，确定继续吗？')
+      .then(function (ok) {
+        if (!ok) return;
+        Store.deleteCart(state.cartId).then(loadAll).catch(function (e) { toast(e.message || '删除失败'); });
       });
   }
 
