@@ -1,5 +1,8 @@
 # 选课助手（Microsoft Edge / Chromium 浏览器插件）
 
+> English version: [README.en.md](./README.en.md)
+
+
 帮助学生抓取选课网站上的「课程名称 + 上课时间」，与自己的课表做冲突检测，从而更稳妥地选课。
 
 ## 核心特点
